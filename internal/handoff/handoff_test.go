@@ -30,6 +30,7 @@ type fakeRunner struct {
 	evidenceDir        string
 	skipTaskEvidence   bool
 	skipReviewEvidence bool
+	reportEvidence     bool
 	beforeTurn         func(string)
 }
 
@@ -70,7 +71,15 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 		}
 		result = f.output[f.turns-1]
 		if f.evidenceDir != "" && !f.skipTaskEvidence {
-			writeEvidence(taskEvidencePath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002"))
+			evidence := taskEvidencePath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002")
+			writeEvidence(evidence)
+			if f.reportEvidence {
+				var fields map[string]any
+				_ = json.Unmarshal([]byte(result), &fields)
+				fields["evidence"] = evidence
+				body, _ := json.Marshal(fields)
+				result = string(body)
+			}
 		}
 	} else if f.evidenceDir != "" && !f.skipReviewEvidence {
 		writeEvidence(reviewPath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002", 1))
@@ -394,6 +403,36 @@ func TestInvalidSelectedRoadmapDoesNotCreateActiveWork(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRejectsCustomRootInsideRepositoryBeforeCreatingArtifacts(t *testing.T) {
+	repo := testRepo(t)
+	aliasParent := t.TempDir()
+	alias := filepath.Join(aliasParent, "repo-link")
+	if err := os.Symlink(repo, alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, root string
+	}{
+		{name: "direct", root: filepath.Join(repo, ".concoct")},
+		{name: "symlink alias", root: filepath.Join(alias, "external-state")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opened := false
+			s, err := Run(context.Background(), Options{Repository: repo, Root: tc.root}, func(context.Context, string, io.Writer) (Runner, error) {
+				opened = true
+				return nil, errors.New("must not open")
+			})
+			if err == nil || !strings.Contains(err.Error(), "must be outside repository") || opened || s.Phase != "" {
+				t.Fatalf("in-repository root accepted: %+v %v opened=%v", s, err, opened)
+			}
+			if _, err := os.Stat(tc.root); !os.IsNotExist(err) {
+				t.Fatalf("rejected root created artifacts: %v", err)
+			}
+		})
+	}
+}
+
 func TestInvocationLimitStopsBeforeReview(t *testing.T) {
 	repo := testRepo(t)
 	root := t.TempDir()
@@ -405,6 +444,29 @@ func TestInvocationLimitStopsBeforeReview(t *testing.T) {
 	}
 	if fake.turns != 1 || s.Phase != "limit_exhausted" {
 		t.Fatalf("limit failed: %+v", s)
+	}
+}
+
+func TestSelectionAssociationRebindsExplicitResultEvidence(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeRunner{repo: repo, evidenceDir: dir, reportEvidence: true, models: model(), output: []string{result("ready_for_review", "Candidate ready", "APP-002", "CANDIDATE")}}
+	s, err := Run(context.Background(), Options{Repository: repo, Root: root, MaxAttempts: 1}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err != nil || s.Phase != "limit_exhausted" || s.LastResult == nil {
+		t.Fatalf("selection result: %+v %v", s, err)
+	}
+	if s.LastResult.Evidence != s.Evidence || !strings.HasPrefix(s.Evidence, s.RunDirectory+string(filepath.Separator)) {
+		t.Fatalf("explicit result evidence was not rebound: state=%s result=%s run=%s", s.Evidence, s.LastResult.Evidence, s.RunDirectory)
+	}
+	if _, err := os.Stat(s.LastResult.Evidence); err != nil {
+		t.Fatalf("rebound result evidence does not resolve: %v", err)
+	}
+	if strings.Contains(s.LastResult.Evidence, string(filepath.Separator)+"selections"+string(filepath.Separator)) {
+		t.Fatalf("result evidence retained removed selection location: %s", s.LastResult.Evidence)
 	}
 }
 func TestMalformedResultKeepsWork(t *testing.T) {

@@ -7,7 +7,29 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gopher-launch/concoct/internal/codexapp"
 )
+
+func TestExternalRootMustRemainOutsideRepository(t *testing.T) {
+	repo := t.TempDir()
+	if _, err := externalRoot(repo, filepath.Join(repo, ".concoct")); err == nil || !strings.Contains(err.Error(), "must be outside") {
+		t.Fatalf("nested custom root accepted: %v", err)
+	}
+	aliasParent := t.TempDir()
+	alias := filepath.Join(aliasParent, "repository-link")
+	if err := os.Symlink(repo, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := externalRoot(repo, filepath.Join(alias, "not-created-yet")); err == nil || !strings.Contains(err.Error(), "must be outside") {
+		t.Fatalf("symlinked nested custom root accepted: %v", err)
+	}
+	external := filepath.Join(t.TempDir(), "custom", "not-created-yet")
+	resolved, err := externalRoot(repo, external)
+	if err != nil || resolved != external {
+		t.Fatalf("external custom root rejected or changed unexpectedly: %s %v", resolved, err)
+	}
+}
 
 func TestArtifactProjectsDistinguishSameBasenameAndPersistIdentity(t *testing.T) {
 	root := t.TempDir()
@@ -135,6 +157,8 @@ func TestSelectionArtifactsAssociateWithTaskAndNoWorkStaysTaskless(t *testing.T)
 	}
 	selected.InvocationDirectory = invocation
 	selected.Diagnostics = filepath.Join(invocation, "provider.log")
+	selected.LastResult = &codexapp.RoleResult{Evidence: filepath.Join(selected.RunDirectory, "evidence", "task.md")}
+	selected.Recoveries = []Recovery{{Diagnostic: selected.Diagnostics, ArchivedEvidence: filepath.Join(selected.RunDirectory, "evidence", "partial.md"), AdditionalArchives: []string{filepath.Join(selected.RunDirectory, "evidence", "retry.md")}}}
 	if err := os.WriteFile(selected.Diagnostics, []byte("diagnostic"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -145,6 +169,11 @@ func TestSelectionArtifactsAssociateWithTaskAndNoWorkStaysTaskless(t *testing.T)
 	for _, path := range []string{filepath.Join(selected.RunDirectory, "evidence", "task.md"), selected.Diagnostics, filepath.Join(selected.RunDirectory, "run.json")} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("associated artifact missing at %s: %v", path, err)
+		}
+	}
+	for _, path := range []string{selected.LastResult.Evidence, selected.Recoveries[0].Diagnostic, selected.Recoveries[0].ArchivedEvidence, selected.Recoveries[0].AdditionalArchives[0]} {
+		if !strings.HasPrefix(path, selected.RunDirectory+string(filepath.Separator)) {
+			t.Fatalf("persisted artifact path was not associated with selected run: %s", path)
 		}
 	}
 	if _, err := os.Stat(oldSelection); !os.IsNotExist(err) {

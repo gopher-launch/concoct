@@ -55,6 +55,21 @@ func (r *recoveryRunner) RunRoleTurn(_ context.Context, id, prompt string, setti
 		return codexapp.TurnOutcome{ThreadID: id, TurnID: "replacement-turn", Status: "failed"}, errors.New("capacity unavailable")
 	}
 	result := map[string]any{"disposition": r.disposition, "summary": "replacement result", "task_id": nil, "candidate": nil, "findings": nil, "evidence": nil, "question": map[string]any{"text": "inspect preserved work?"}}
+	if settings.Role == "reagent" && r.disposition == "ready_for_review" {
+		state, err := read(r.evidenceDir)
+		if err != nil {
+			return codexapp.TurnOutcome{}, err
+		}
+		gitTest(r.repo, "switch", "-qc", "task/APP-002")
+		if err := os.WriteFile(filepath.Join(r.repo, "feature.txt"), []byte("recovered candidate\n"), 0600); err != nil {
+			return codexapp.TurnOutcome{}, err
+		}
+		gitTest(r.repo, "add", "feature.txt")
+		gitTest(r.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "recovered candidate")
+		evidence := taskEvidencePath(r.evidenceDir, state.Roadmap, "APP-002")
+		writeEvidence(evidence)
+		result["task_id"], result["candidate"], result["evidence"], result["question"] = "APP-002", gitTest(r.repo, "rev-parse", "HEAD"), evidence, nil
+	}
 	if settings.Role == "iragent" {
 		state, err := read(r.evidenceDir)
 		if err != nil {
@@ -189,6 +204,40 @@ func TestPendingRecoveryStepInfersInitialEngineeringBeforeTaskSelection(t *testi
 	step, err := pendingRecoveryStep(State{Phase: "execution_failed", Threads: map[string]string{"reagent": "saved-thread"}})
 	if err != nil || step != "engineering" {
 		t.Fatalf("initial engineering inference: %q %v", step, err)
+	}
+}
+
+func TestRecoveredSelectionAssociationRebindsRecoveryDiagnostics(t *testing.T) {
+	repo, root := testRepo(t), t.TempDir()
+	failing := &fakeRunner{repo: repo, models: model(), immediate: errors.New("provider unavailable")}
+	failed, err := Run(context.Background(), Options{Repository: repo, Root: root, MaxAttempts: 2}, func(context.Context, string, io.Writer) (Runner, error) { return failing, nil })
+	if err == nil || failed.Phase != "execution_failed" || failed.Diagnostics == "" {
+		t.Fatalf("selection failure: %+v %v", failed, err)
+	}
+	oldRun, oldDiagnostic := failed.RunDirectory, failed.Diagnostics
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := &recoveryRunner{repo: repo, evidenceDir: dir, models: recoveryModels(), disposition: "ready_for_review"}
+	recovered, err := Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return runner, nil })
+	if err != nil || recovered.Phase != "limit_exhausted" || recovered.LastResult == nil || len(recovered.Recoveries) != 1 {
+		t.Fatalf("recovered selection: %+v %v", recovered, err)
+	}
+	paths := []string{recovered.Diagnostics, recovered.LastResult.Evidence, recovered.Recoveries[0].Diagnostic}
+	for _, path := range paths {
+		if !strings.HasPrefix(path, recovered.RunDirectory+string(filepath.Separator)) {
+			t.Fatalf("recovered artifact path was not rebound beneath run: %s", path)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("recovered artifact path does not resolve: %s: %v", path, err)
+		}
+	}
+	if recovered.Recoveries[0].Diagnostic == oldDiagnostic || recovered.RunDirectory == oldRun {
+		t.Fatalf("selection association retained old recovery locations: %+v", recovered.Recoveries[0])
+	}
+	if _, err := os.Stat(oldRun); !os.IsNotExist(err) {
+		t.Fatalf("old selection run still exists: %v", err)
 	}
 }
 

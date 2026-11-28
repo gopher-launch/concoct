@@ -43,7 +43,7 @@ type projectIndex struct {
 	ProjectDirectory string `json:"project_directory"`
 }
 
-func externalRoot(_ string, configured string) (string, error) {
+func externalRoot(repo, configured string) (string, error) {
 	if configured == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -51,7 +51,46 @@ func externalRoot(_ string, configured string) (string, error) {
 		}
 		configured = filepath.Join(home, ".concoct")
 	}
-	return filepath.Abs(configured)
+	resolved, err := resolveProspectivePath(configured)
+	if err != nil {
+		return "", err
+	}
+	if pathWithin(repo, resolved) {
+		return "", fmt.Errorf("external root %q must be outside repository %q", resolved, repo)
+	}
+	return resolved, nil
+}
+
+// resolveProspectivePath resolves symlinks in the nearest existing ancestor,
+// then appends any not-yet-created path components. This prevents a custom
+// root spelled through a symlink from bypassing repository containment checks.
+func resolveProspectivePath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	current := filepath.Clean(abs)
+	var missing []string
+	for {
+		if _, err := os.Lstat(current); err == nil {
+			resolved, err := filepath.EvalSymlinks(current)
+			if err != nil {
+				return "", err
+			}
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return resolved, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return "", fmt.Errorf("cannot resolve existing ancestor for %q", abs)
+		}
+		missing = append(missing, filepath.Base(current))
+		current = parent
+	}
 }
 
 func randomID() (string, error) {
@@ -262,12 +301,7 @@ func associateRun(s *State, taskID string) error {
 	}
 	old := s.RunDirectory
 	s.TaskArtifactID, s.TaskDirectory, s.RunDirectory = task.ID, taskDir, runDir
-	if strings.HasPrefix(s.InvocationDirectory, old+string(filepath.Separator)) {
-		s.InvocationDirectory = runDir + strings.TrimPrefix(s.InvocationDirectory, old)
-	}
-	if strings.HasPrefix(s.Diagnostics, old+string(filepath.Separator)) {
-		s.Diagnostics = runDir + strings.TrimPrefix(s.Diagnostics, old)
-	}
+	rebaseStateArtifactPaths(s, old, runDir)
 	var meta runMetadata
 	if err := readJSON(filepath.Join(runDir, "run.json"), &meta); err != nil {
 		return err
@@ -277,6 +311,42 @@ func associateRun(s *State, taskID string) error {
 		return err
 	}
 	return nil
+}
+
+func rebaseStateArtifactPaths(s *State, old, replacement string) {
+	s.InvocationDirectory = rebaseArtifactPath(s.InvocationDirectory, old, replacement)
+	s.Evidence = rebaseArtifactPath(s.Evidence, old, replacement)
+	s.ReviewEvidence = rebaseArtifactPath(s.ReviewEvidence, old, replacement)
+	s.Diagnostics = rebaseArtifactPath(s.Diagnostics, old, replacement)
+	s.CompletionRecord = rebaseArtifactPath(s.CompletionRecord, old, replacement)
+	if s.LastResult != nil {
+		s.LastResult.Evidence = rebaseArtifactPath(s.LastResult.Evidence, old, replacement)
+	}
+	for i := range s.Recoveries {
+		rebaseRecoveryArtifactPaths(&s.Recoveries[i], old, replacement)
+	}
+	if s.ActiveRecovery != nil {
+		rebaseRecoveryArtifactPaths(s.ActiveRecovery, old, replacement)
+	}
+}
+
+func rebaseRecoveryArtifactPaths(recovery *Recovery, old, replacement string) {
+	recovery.Diagnostic = rebaseArtifactPath(recovery.Diagnostic, old, replacement)
+	recovery.ArchivedEvidence = rebaseArtifactPath(recovery.ArchivedEvidence, old, replacement)
+	for i := range recovery.AdditionalArchives {
+		recovery.AdditionalArchives[i] = rebaseArtifactPath(recovery.AdditionalArchives[i], old, replacement)
+	}
+}
+
+func rebaseArtifactPath(path, old, replacement string) string {
+	if path == old {
+		return replacement
+	}
+	prefix := old + string(filepath.Separator)
+	if old != "" && strings.HasPrefix(path, prefix) {
+		return replacement + strings.TrimPrefix(path, old)
+	}
+	return path
 }
 
 func allocateInvocation(runDir string) (string, error) {
