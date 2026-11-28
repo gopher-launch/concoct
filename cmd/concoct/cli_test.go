@@ -174,6 +174,18 @@ func TestDiagnosticsAndQuietSummaryPresentation(t *testing.T) {
 	}
 }
 
+func TestDisplayShowsRecordedRunArtifactLocation(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	display(&out, handoff.State{Phase: "reviewing", TaskID: "APP-002", RunDirectory: dir, MaxAttempts: 12, MaxAssessments: 3}, false)
+	if !strings.Contains(out.String(), "Run artifacts: "+dir) {
+		t.Fatalf("run artifact location missing from status: %s", out.String())
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("displayed run artifact location does not resolve: %v", err)
+	}
+}
+
 func TestLimitExhaustedPresentationBuildsContextualAuthorizationCommand(t *testing.T) {
 	var out bytes.Buffer
 	s := handoff.State{

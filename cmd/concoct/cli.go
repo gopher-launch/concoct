@@ -230,6 +230,9 @@ func displayWithContext(w io.Writer, s handoff.State, jsonMode bool, command com
 	if s.Candidate != "" {
 		fmt.Fprintf(w, "Candidate: %s\n", s.Candidate)
 	}
+	if s.RunDirectory != "" {
+		fmt.Fprintf(w, "Run artifacts: %s\n", s.RunDirectory)
+	}
 	if s.Verdict != "" {
 		fmt.Fprintf(w, "Independent assessment: %s\n", strings.ReplaceAll(s.Verdict, "_", "-"))
 	}

@@ -8,6 +8,9 @@ import (
 )
 
 func evidenceDirectory(root, selectedRoadmap, task string) string {
+	if state, err := read(root); err == nil && state.RunDirectory != "" && state.Roadmap == selectedRoadmap {
+		return filepath.Join(state.RunDirectory, "evidence")
+	}
 	return filepath.Join(root, "evidence", "roadmap-"+shaPath(selectedRoadmap), task)
 }
 
@@ -97,10 +100,10 @@ The operator suggests task %q for this selection invocation. Treat this only as 
 
 %s
 
-Keep a concise active task checkpoint outside the product repository under %s/<task-id>/task.md. This namespace is bound to the selected roadmap; use it exactly so an identical task ID from another roadmap retains separate evidence. Before editing, retain the selected task's original scope and acceptance criteria there so review can assess them after the roadmap entry is removed. Record the selected roadmap, repository, branch, base commit, decisions, checks, candidate commit and next action. Use ordinary tools. Implement, validate and self-review (at most three passes per candidate). Reconcile the selected roadmap and the applicable capability document identified above for the intended post-integration state: summarize delivered behavior in that capability document when one applies, remove the completed task from the selected roadmap, remove its satisfied dependency references, and promote newly eligible tasks when appropriate. Do not edit another roadmap in its place. Preserve unfinished task IDs and scope. Commit the finished candidate and leave its branch clean. Do not use historical task archives or the old Concoct workflow. Do not merge, push, publish or start another task. Stream concise prose as you work.
+Keep a concise active task checkpoint outside the product repository at %s. Use this exact pre-selection path; Concoct associates it with the selected task after accepting the result. Before editing, retain the selected task's original scope and acceptance criteria there so review can assess them after the roadmap entry is removed. Record the selected roadmap, repository, branch, base commit, decisions, checks, candidate commit and next action. Use ordinary tools. Implement, validate and self-review (at most three passes per candidate). Reconcile the selected roadmap and the applicable capability document identified above for the intended post-integration state: summarize delivered behavior in that capability document when one applies, remove the completed task from the selected roadmap, remove its satisfied dependency references, and promote newly eligible tasks when appropriate. Do not edit another roadmap in its place. Preserve unfinished task IDs and scope. Commit the finished candidate and leave its branch clean. Do not use historical task archives or the old Concoct workflow. Do not merge, push, publish or start another task. Stream concise prose as you work.
 
 Return one structured result. For readiness use disposition ready_for_review, the selected task_id, exact candidate commit and a brief summary. For no suitable task use no_suitable_work with a concrete summary. For a genuine blocker use decision_required with an explicit question. Set evidence to the task.md path. Null unused fields. The result is routing data; maintain engineering detail in task.md.
-`, s.Repository, s.Parent, s.Base, preference, roadmapContext, filepath.Join(root, "evidence", "roadmap-"+shaPath(s.Roadmap)))
+`, s.Repository, s.Parent, s.Base, preference, roadmapContext, taskEvidencePath(root, s.Roadmap, ""))
 }
 
 func IragentPrompt(s State, root, roadmapContext string) string {

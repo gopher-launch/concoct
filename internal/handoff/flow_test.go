@@ -484,14 +484,15 @@ func TestCompletionRecordFailureRetainsRetryableIntegratedState(t *testing.T) {
 	if err != nil || s.Phase != "awaiting_approval" {
 		t.Fatalf("approval: %+v %v", s, err)
 	}
-	if err := os.WriteFile(completionsPath(dir), []byte("blocks completion directory\n"), 0600); err != nil {
+	receipts := filepath.Join(s.TaskDirectory, "receipts")
+	if err := os.WriteFile(receipts, []byte("blocks completion directory\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	s, err = testFlow(t, Options{Repository: repo, Root: root, Approve: s.Candidate}, f)
 	if err == nil || s.Phase != "integrated" || f.turns != 5 || !strings.Contains(s.LastError, "completion record maintenance failed") {
 		t.Fatalf("maintenance failure: %+v %v", s, err)
 	}
-	if err := os.Remove(completionsPath(dir)); err != nil {
+	if err := os.Remove(receipts); err != nil {
 		t.Fatal(err)
 	}
 	s, err = testFlow(t, Options{Repository: repo, Root: root}, f)

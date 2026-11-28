@@ -1,7 +1,7 @@
 ---
 version: 1
 project: concoct
-updated: 2026-11-23
+updated: 2026-11-28
 ---
 
 # Concoct implementation roadmap
@@ -66,35 +66,13 @@ Concoct coordinates one task through reagent implementation, independent iragent
 
 **Verification:** Add a representative pre-count approval record showing `1/3`, a fresh requested-changes/approval record showing `2/3`, and repeated-load/continuation checks with no duplicate counting. Verify limit enforcement and incomplete/conflicting metadata. Use fixtures; do not restart or modify the original live trial.
 
-## CON-072 — Organize external artifacts by readable project and task identity
-
-- Kind: task
-- Status: ready
-- Priority: medium
-- Parent: none
-- Depends on: none
-
-**Objective:** Make external Concoct working directories understandable by browsing them, with the task as the unit of work.
-
-**Acceptance criteria:**
-
-- Define and document a compact external hierarchy under the selected Concoct root. Group each task's runs, invocations, task/review evidence, receipts where used, diagnostics and any associated workspaces beneath its readable task identity. Repository-wide indexes and locks may remain at the level their scope requires.
-- Use meaningful names plus unique random identifiers for durable project/task/run containers where uniqueness is required. Use datetime names with nanosecond precision for invocation directories, with an explicit timezone convention and deterministic collision handling; timestamp precision alone does not guarantee uniqueness.
-- Distinguish repositories with the same basename, identical task IDs in different repositories, repeated executions of one task, and simultaneous name allocation. Normalize names safely without allowing different labels or unsafe path characters to create accidental identity collisions or escape the configured root.
-- Keep stable recorded identities separate from readable labels. Store enough metadata to identify the source repository, task and run without relying on the directory label as authoritative identity.
-- Handle the initial selection invocation before a task has been chosen, then associate its artifacts with the selected task. Preserve diagnostics for a no-work or failed selection without inventing a task ID.
-- Existing active coordinator records and retained evidence remain discoverable and usable. Choose the smallest compatibility approach needed for current records; existing history need not be bulk-renamed. Update generated paths, status locations and documentation consistently.
-- Keep task artifacts outside the target project and retain the existing execution-lock behavior and custom `--root` support.
-
-**Verification:** Use filesystem fixtures for same-name repositories, duplicate task IDs across projects, repeated runs, equal timestamp allocation, unsafe labels, pre-selection artifacts and continuation of an existing record. Verify that displayed locations resolve to the intended artifacts. No provider run is required.
-
 ## CON-073 — Provide a skill for the established Concoct operator workflow
 
 - Kind: task
 - Status: planned
 - Priority: low
 - Parent: none
-- Depends on: CON-069, CON-072
+- Depends on: CON-069
 
 **Objective:** Package the viable Concoct workflow as a reusable skill after its command-context, output and artifact-location changes settle.
 

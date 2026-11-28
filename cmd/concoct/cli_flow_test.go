@@ -63,13 +63,13 @@ func (r *rejectedReviewRunner) RunRoleTurn(_ context.Context, id, prompt string,
 		gitFlow(r.repo, "add", "feature.txt")
 		gitFlow(r.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "candidate")
 		candidate = gitFlow(r.repo, "rev-parse", "HEAD")
-		const startMarker, endMarker = "under ", "/<task-id>/task.md"
+		const startMarker, endMarker = "checkpoint outside the product repository at ", ". Use this exact pre-selection path"
 		start := strings.Index(prompt, startMarker)
 		end := strings.Index(prompt, endMarker)
 		if start < 0 || end < start {
 			return codexapp.TurnOutcome{}, fmt.Errorf("reagent prompt omitted evidence namespace")
 		}
-		r.evidence = filepath.Join(prompt[start+len(startMarker):end], "APP-002", "task.md")
+		r.evidence = prompt[start+len(startMarker) : end]
 		if err := os.MkdirAll(filepath.Dir(r.evidence), 0700); err != nil {
 			return codexapp.TurnOutcome{}, err
 		}
