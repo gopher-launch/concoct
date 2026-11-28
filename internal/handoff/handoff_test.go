@@ -125,6 +125,49 @@ func testRepo(t *testing.T) string {
 	gitTest(repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base")
 	return repo
 }
+
+func TestStatusFindsLegacyCompletionThroughConfiguredRootSymlink(t *testing.T) {
+	repo := testRepo(t)
+	realRoot := t.TempDir()
+	root := filepath.Join(t.TempDir(), "external-root-link")
+	if err := os.Symlink(realRoot, root); err != nil {
+		t.Fatal(err)
+	}
+	common := gitTest(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := filepath.EvalSymlinks(common)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "repos", shaPath(common))
+	record := filepath.Join(completionsPath(dir), "completion-legacy.json")
+	completed := State{
+		Repository:       repo,
+		TaskID:           "APP-002",
+		Candidate:        gitTest(repo, "rev-parse", "HEAD"),
+		Phase:            "completed",
+		CompletionRecord: record,
+		CompletedAt:      time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC),
+	}
+	data, err := json.MarshalIndent(completed, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(record), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, append(data, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := Status(Options{Repository: repo, Root: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Phase != "completed" || status.CompletionRecord != record {
+		t.Fatalf("legacy symlink-root completion was not retained: %+v", status)
+	}
+}
+
 func model() []codexapp.Model {
 	m := codexapp.Model{Model: "test-model", IsDefault: true}
 	m.SupportedReasoningEfforts = append(m.SupportedReasoningEfforts, struct {

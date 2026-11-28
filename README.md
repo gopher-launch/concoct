@@ -53,7 +53,7 @@ go build -o /tmp/concoct ./cmd/concoct
 
 Development builds obtain the Git revision from Go's embedded VCS build metadata and report the first 12 revision characters, for example `0.6.0-dev+5745faded2b5`. A build from a modified checkout adds `.dirty`. If Go cannot provide revision metadata, `concoct version` reports `0.6.0-dev+unknown`; release version strings remain unchanged. Ordinary `go build` and `go install` commands embed the metadata without custom linker flags, provided Go can identify the containing Git checkout.
 
-`--repo PATH` selects the checkout and `--root PATH` selects an external Concoct storage root. The root must not resolve to the repository or one of its descendants, including through a symlink; Concoct rejects that configuration before creating state or dispatching an agent. New artifacts use this compact hierarchy (labels are normalized for browsing; the random IDs and JSON metadata carry identity):
+`--repo PATH` selects the checkout and `--root PATH` selects an external Concoct storage root. The root must not resolve to the repository or one of its descendants, including through a symlink; Concoct rejects that configuration before creating state or dispatching an agent. Storage paths preserve the cleaned absolute spelling of the configured root for compatibility with exact paths in retained records; symlink resolution is used only for the containment check. New artifacts use this compact hierarchy (labels are normalized for browsing; the random IDs and JSON metadata carry identity):
 
 ```text
 ROOT/

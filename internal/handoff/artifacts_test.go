@@ -29,6 +29,15 @@ func TestExternalRootMustRemainOutsideRepository(t *testing.T) {
 	if err != nil || resolved != external {
 		t.Fatalf("external custom root rejected or changed unexpectedly: %s %v", resolved, err)
 	}
+	realExternal := t.TempDir()
+	externalAlias := filepath.Join(t.TempDir(), "external-link")
+	if err := os.Symlink(realExternal, externalAlias); err != nil {
+		t.Fatal(err)
+	}
+	preserved, err := externalRoot(repo, externalAlias)
+	if err != nil || preserved != externalAlias {
+		t.Fatalf("external symlink spelling was not preserved: %s %v", preserved, err)
+	}
 }
 
 func TestArtifactProjectsDistinguishSameBasenameAndPersistIdentity(t *testing.T) {

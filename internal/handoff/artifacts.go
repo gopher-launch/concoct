@@ -51,14 +51,22 @@ func externalRoot(repo, configured string) (string, error) {
 		}
 		configured = filepath.Join(home, ".concoct")
 	}
-	resolved, err := resolveProspectivePath(configured)
+	absolute, err := filepath.Abs(configured)
+	if err != nil {
+		return "", err
+	}
+	absolute = filepath.Clean(absolute)
+	resolved, err := resolveProspectivePath(absolute)
 	if err != nil {
 		return "", err
 	}
 	if pathWithin(repo, resolved) {
 		return "", fmt.Errorf("external root %q must be outside repository %q", resolved, repo)
 	}
-	return resolved, nil
+	// Keep the configured absolute spelling for durable paths. Older records
+	// bind artifact locations exactly and may have been created through an
+	// external-root symlink; resolution is only for containment validation.
+	return absolute, nil
 }
 
 // resolveProspectivePath resolves symlinks in the nearest existing ancestor,
