@@ -20,6 +20,11 @@ func liveOpen(ctx context.Context, executable string, diagnostics io.Writer) (ha
 	return handoff.Launch(ctx, executable, diagnostics)
 }
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, open opener) int {
+	return runWithClock(ctx, args, stdout, stderr, open, time.Now)
+}
+
+func runWithClock(ctx context.Context, args []string, stdout, stderr io.Writer, open opener, now func() time.Time) int {
+	started := now()
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		usage(stdout)
 		return 0
@@ -30,28 +35,32 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, open open
 	}
 	o, command, jsonMode, quiet, err := parse(args)
 	if err != nil {
-		fmt.Fprintln(stderr, "concoct:", err)
+		terminalPrintln(stderr, now, "concoct:", err)
+		if args[0] == "run" {
+			terminalPrintln(stderr, now, "Elapsed:", readableDuration(now().Sub(started)))
+		}
 		return 2
 	}
 	if command == "status" {
 		state, err := handoff.Status(o)
 		if err != nil {
-			fmt.Fprintln(stderr, "concoct:", err)
+			terminalPrintln(stderr, now, "concoct:", err)
 			return 2
 		}
-		displayWithContext(stdout, state, jsonMode, commandContext{executable: os.Args[0], options: o})
+		displayWithContextAt(stdout, state, jsonMode, commandContext{executable: os.Args[0], options: o}, now, nil)
 		return 0
 	}
-	stream := newMessageStream(stdout, jsonMode, quiet)
+	stream := newMessageStreamWithClock(stdout, jsonMode, quiet, now)
 	o.OnEvent = func(role string, event codexapp.Event) { stream.event(event, func(string) string { return role }) }
 	o.OnResult = stream.result
-	o.OnRecovery = func(state handoff.State) { displayRecoveryDispatch(stdout, state, jsonMode) }
+	o.OnRecovery = func(state handoff.State) { displayRecoveryDispatchAt(stdout, state, jsonMode, now) }
 	state, err := handoff.Run(ctx, o, open)
+	elapsed := now().Sub(started)
 	stream.finish()
 	if err != nil {
-		fmt.Fprintln(stderr, "concoct:", err)
+		fmt.Fprintln(stderr, terminalTimestamp(now()), "concoct:", err)
 	}
-	displayWithContext(stdout, state, jsonMode, commandContext{executable: os.Args[0], options: o})
+	displayWithContextAt(stdout, state, jsonMode, commandContext{executable: os.Args[0], options: o}, now, &elapsed)
 	if err != nil {
 		return 2
 	}
@@ -68,6 +77,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, open open
 }
 
 func displayRecoveryDispatch(w io.Writer, s handoff.State, jsonMode bool) {
+	displayRecoveryDispatchAt(w, s, jsonMode, time.Now)
+}
+
+func displayRecoveryDispatchAt(w io.Writer, s handoff.State, jsonMode bool, now func() time.Time) {
 	if s.ActiveRecovery == nil {
 		return
 	}
@@ -82,17 +95,17 @@ func displayRecoveryDispatch(w io.Writer, s handoff.State, jsonMode bool) {
 		})
 		return
 	}
-	fmt.Fprintf(w, "[Concoct] Recovering failed %s step %s by resuming its saved session when available.\n", r.Role, r.Step)
-	fmt.Fprintf(w, "[Concoct] Consumed limits: %d/%d invocations, %d/%d independent assessments.\n", s.Attempts, s.MaxAttempts, s.Assessments, s.MaxAssessments)
+	terminalPrintf(w, now, "[Concoct] Recovering failed %s step %s by resuming its saved session when available.\n", r.Role, r.Step)
+	terminalPrintf(w, now, "[Concoct] Consumed limits: %d/%d invocations, %d/%d independent assessments.\n", s.Attempts, s.MaxAttempts, s.Assessments, s.MaxAssessments)
 	if r.Diagnostic != "" {
-		fmt.Fprintln(w, "[Concoct] Prior diagnostics:", r.Diagnostic)
+		terminalPrintln(w, now, "[Concoct] Prior diagnostics:", r.Diagnostic)
 	}
 	if r.PriorError != "" {
-		fmt.Fprintln(w, "[Concoct] Prior failure:", r.PriorError)
+		terminalPrintln(w, now, "[Concoct] Prior failure:", r.PriorError)
 	}
-	fmt.Fprintln(w, "[Concoct] Preserved changes:", r.Changes)
+	terminalPrintln(w, now, "[Concoct] Preserved changes:", r.Changes)
 	if r.ArchivedEvidence != "" {
-		fmt.Fprintln(w, "[Concoct] Archived partial review evidence:", r.ArchivedEvidence)
+		terminalPrintln(w, now, "[Concoct] Archived partial review evidence:", r.ArchivedEvidence)
 	}
 }
 func parse(args []string) (handoff.Options, string, bool, bool, error) {
@@ -203,7 +216,7 @@ func parse(args []string) (handoff.Options, string, bool, bool, error) {
 	return o, command, jsonMode, quiet, nil
 }
 func display(w io.Writer, s handoff.State, jsonMode bool) {
-	displayWithContext(w, s, jsonMode, commandContext{executable: "concoct"})
+	displayWithContextAt(w, s, jsonMode, commandContext{executable: "concoct"}, time.Now, nil)
 }
 
 type commandContext struct {
@@ -212,67 +225,85 @@ type commandContext struct {
 }
 
 func displayWithContext(w io.Writer, s handoff.State, jsonMode bool, command commandContext) {
+	displayWithContextAt(w, s, jsonMode, command, time.Now, nil)
+}
+
+func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command commandContext, now func() time.Time, elapsed *time.Duration) {
 	if jsonMode {
-		_ = json.NewEncoder(w).Encode(s)
+		if elapsed == nil {
+			_ = json.NewEncoder(w).Encode(s)
+			return
+		}
+		summary := struct {
+			handoff.State
+			InvocationDurationMS int64 `json:"invocation_duration_ms"`
+		}{State: s, InvocationDurationMS: elapsed.Milliseconds()}
+		_ = json.NewEncoder(w).Encode(summary)
 		return
 	}
 	if s.Phase == "" {
-		fmt.Fprintln(w, "No active work.")
+		terminalPrintln(w, now, "No active work.")
+		if elapsed != nil {
+			terminalPrintln(w, now, "Elapsed:", readableDuration(*elapsed))
+		}
 		return
 	}
-	fmt.Fprintf(w, "Concoct: %s\n", strings.ReplaceAll(s.Phase, "_", "-"))
-	if s.Roadmap != "" {
-		fmt.Fprintf(w, "Roadmap: %s\n", s.Roadmap)
-	}
 	if s.TaskID != "" {
-		fmt.Fprintf(w, "Task: %s\n", s.TaskID)
+		terminalPrintf(w, now, "Task: %s\n", s.TaskID)
+	}
+	terminalPrintf(w, now, "Status: %s\n", strings.ReplaceAll(s.Phase, "_", "-"))
+	if elapsed != nil {
+		terminalPrintln(w, now, "Elapsed:", readableDuration(*elapsed))
+	}
+	if s.Roadmap != "" {
+		terminalPrintf(w, now, "Roadmap: %s\n", s.Roadmap)
 	}
 	if s.Candidate != "" {
-		fmt.Fprintf(w, "Candidate: %s\n", s.Candidate)
+		terminalPrintf(w, now, "Candidate: %s\n", s.Candidate)
 	}
 	if s.RunDirectory != "" {
-		fmt.Fprintf(w, "Run artifacts: %s\n", s.RunDirectory)
+		terminalPrintf(w, now, "Run artifacts: %s\n", s.RunDirectory)
 	}
 	if s.Verdict != "" {
-		fmt.Fprintf(w, "Independent assessment: %s\n", strings.ReplaceAll(s.Verdict, "_", "-"))
+		terminalPrintf(w, now, "Independent assessment: %s\n", strings.ReplaceAll(s.Verdict, "_", "-"))
 	}
 	if s.ReagentSummary != "" {
-		fmt.Fprintln(w, "Reagent summary:", s.ReagentSummary)
+		terminalPrintln(w, now, "Reagent summary:", s.ReagentSummary)
 	}
 	if s.ReviewSummary != "" {
-		fmt.Fprintln(w, "Iragent summary:", s.ReviewSummary)
+		terminalPrintln(w, now, "Iragent summary:", s.ReviewSummary)
 	}
 	for _, finding := range s.Findings {
-		fmt.Fprintln(w, "Review finding:", finding)
+		terminalPrintln(w, now, "Review finding:", finding)
 	}
 	if s.Evidence != "" {
-		fmt.Fprintln(w, "Task evidence:", s.Evidence)
+		terminalPrintln(w, now, "Task evidence:", s.Evidence)
 	}
 	if s.ReviewEvidence != "" {
-		fmt.Fprintln(w, "Review evidence:", s.ReviewEvidence)
+		terminalPrintln(w, now, "Review evidence:", s.ReviewEvidence)
 	}
 	if s.CompletionRecord != "" {
-		fmt.Fprintln(w, "Completion record:", s.CompletionRecord)
+		terminalPrintln(w, now, "Completion record:", s.CompletionRecord)
 	}
 	if s.Phase != "invalid_result" && s.Phase != "source_changed" && s.Summary != "" && s.Summary != s.ReagentSummary && s.Summary != s.ReviewSummary {
 		source := "agent"
 		if s.LastRole != "" {
 			source = string(s.LastRole)
 		}
-		fmt.Fprintf(w, "%s result: %s\n", source, s.Summary)
+		terminalPrintf(w, now, "%s result: %s\n", source, s.Summary)
 	}
 	if s.Question != nil {
 		if s.QuestionRole != "" {
-			fmt.Fprintf(w, "Question from %s: %s\n", s.QuestionRole, s.Question.Text)
+			terminalPrintf(w, now, "Question from %s: %s\n", s.QuestionRole, s.Question.Text)
 		} else {
-			fmt.Fprintln(w, "Question:", s.Question.Text)
+			terminalPrintln(w, now, "Question:", s.Question.Text)
 		}
 	}
 	if s.LastError != "" {
-		fmt.Fprintln(w, "Execution issue:", s.LastError)
+		terminalPrintln(w, now, "Execution issue:", s.LastError)
 	}
 	if s.Diagnostics != "" {
-		fmt.Fprintln(w, "Provider diagnostics:", s.Diagnostics)
+		terminalPrintln(w, now, "Provider diagnostics:", s.Diagnostics)
 	}
 	if s.Phase == "execution_failed" || s.Phase == "execution_uncertain" {
 		step := s.PendingStep
@@ -283,31 +314,31 @@ func displayWithContext(w io.Writer, s handoff.State, jsonMode bool, command com
 		if s.InFlight != nil && s.InFlight.Role != "" {
 			role = string(s.InFlight.Role)
 		}
-		fmt.Fprintf(w, "Failed role: %s\n", role)
-		fmt.Fprintf(w, "Pending step: %s\n", strings.ReplaceAll(step, "_", "-"))
-		fmt.Fprintln(w, "Proposed recovery: inspect preserved source and evidence, then continue the failed role in its saved session or a contextual replacement.")
+		terminalPrintf(w, now, "Failed role: %s\n", role)
+		terminalPrintf(w, now, "Pending step: %s\n", strings.ReplaceAll(step, "_", "-"))
+		terminalPrintln(w, now, "Proposed recovery: inspect preserved source and evidence, then continue the failed role in its saved session or a contextual replacement.")
 	}
 	if s.Phase == "recovering" && s.ActiveRecovery != nil {
-		fmt.Fprintf(w, "Failed role: %s\n", s.ActiveRecovery.Role)
-		fmt.Fprintf(w, "Pending step: %s\n", strings.ReplaceAll(s.ActiveRecovery.Step, "_", "-"))
+		terminalPrintf(w, now, "Failed role: %s\n", s.ActiveRecovery.Role)
+		terminalPrintf(w, now, "Pending step: %s\n", strings.ReplaceAll(s.ActiveRecovery.Step, "_", "-"))
 		if s.ActiveRecovery.Diagnostic != "" && s.ActiveRecovery.Diagnostic != s.Diagnostics {
-			fmt.Fprintln(w, "Prior provider diagnostics:", s.ActiveRecovery.Diagnostic)
+			terminalPrintln(w, now, "Prior provider diagnostics:", s.ActiveRecovery.Diagnostic)
 		}
-		fmt.Fprintln(w, "Proposed recovery: resume the saved session when available, otherwise dispatch a contextual replacement session.")
+		terminalPrintln(w, now, "Proposed recovery: resume the saved session when available, otherwise dispatch a contextual replacement session.")
 	}
-	fmt.Fprintf(w, "Invocations: %d/%d\n", s.Attempts, s.MaxAttempts)
+	terminalPrintf(w, now, "Invocations: %d/%d\n", s.Attempts, s.MaxAttempts)
 	if s.MaxAssessments > 0 {
-		fmt.Fprintf(w, "Independent assessments: %d/%d\n", s.Assessments, s.MaxAssessments)
+		terminalPrintf(w, now, "Independent assessments: %d/%d\n", s.Assessments, s.MaxAssessments)
 	}
 	if s.Phase == "awaiting_approval" {
 		args := continuationArgs(command, s)
 		args = append(args, "--approve", s.ApprovedCommit)
-		fmt.Fprintln(w, "To authorize local integration of this exact commit:", shellCommand(command.executable, args...))
+		terminalPrintln(w, now, "To authorize local integration of this exact commit:", shellCommand(command.executable, args...))
 	}
 	if s.Phase == "blocked" {
 		args := continuationArgs(command, s)
 		args = append(args, "--answer", "TEXT")
-		fmt.Fprintln(w, "To answer:", shellCommand(command.executable, args...))
+		terminalPrintln(w, now, "To answer:", shellCommand(command.executable, args...))
 	}
 	if s.Phase == "limit_exhausted" {
 		args := continuationArgs(command, s)
@@ -321,19 +352,40 @@ func displayWithContext(w io.Writer, s handoff.State, jsonMode bool, command com
 			hasIncrease = true
 		}
 		if hasIncrease {
-			fmt.Fprintln(w, "To authorize higher total ceilings and continue:", shellCommand(command.executable, args...))
-			fmt.Fprintln(w, "The supplied values are new total ceilings; completed work and consumed counts are retained.")
+			terminalPrintln(w, now, "To authorize higher total ceilings and continue:", shellCommand(command.executable, args...))
+			terminalPrintln(w, now, "The supplied values are new total ceilings; completed work and consumed counts are retained.")
 		}
 	}
 	if s.Phase == "execution_failed" || s.Phase == "execution_uncertain" || s.Phase == "recovering" {
 		args := continuationArgs(command, s)
 		args = append(args, "--recover")
-		fmt.Fprintln(w, "To explicitly recover the stopped turn after inspecting its diagnostics and preserved work:", shellCommand(command.executable, args...))
-		fmt.Fprintln(w, "Recovery is refused when a complete recorded process identity is live or cannot be inspected, when the pending step is ambiguous, or when review/integration source bindings are unsafe. Missing or incomplete legacy process identities are treated as missing diagnostics and do not by themselves prevent explicit recovery.")
+		terminalPrintln(w, now, "To explicitly recover the stopped turn after inspecting its diagnostics and preserved work:", shellCommand(command.executable, args...))
+		terminalPrintln(w, now, "Recovery is refused when a complete recorded process identity is live or cannot be inspected, when the pending step is ambiguous, or when review/integration source bindings are unsafe. Missing or incomplete legacy process identities are treated as missing diagnostics and do not by themselves prevent explicit recovery.")
 	}
 	if s.Phase == "completed" {
-		fmt.Fprintln(w, "No active work. To start the next ready task from the current clean checkout:", shellCommand(command.executable, continuationArgs(command, s)...))
+		terminalPrintln(w, now, "No active work. To start the next ready task from the current clean checkout:", shellCommand(command.executable, continuationArgs(command, s)...))
 	}
+}
+
+func terminalPrintf(w io.Writer, now func() time.Time, format string, args ...any) {
+	fmt.Fprint(w, terminalTimestamp(now()), " ")
+	fmt.Fprintf(w, format, args...)
+}
+
+func terminalPrintln(w io.Writer, now func() time.Time, args ...any) {
+	fmt.Fprint(w, terminalTimestamp(now()), " ")
+	fmt.Fprintln(w, args...)
+}
+
+func readableDuration(value time.Duration) string {
+	if value <= 0 {
+		return "0s"
+	}
+	value = value.Round(time.Millisecond)
+	if value == 0 {
+		value = time.Millisecond
+	}
+	return value.String()
 }
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: concoct run [--prefer-task TASK-ID] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH] [--reagent-model MODEL] [--iragent-model MODEL] [--reagent-effort EFFORT] [--iragent-effort EFFORT] [--dispatch-limit N] [--review-limit N] [--turn-timeout DURATION] [--stall-timeout DURATION] [--json] [--quiet]\n       concoct run --answer TEXT [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run --approve COMMIT [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run --recover [continued role model/effort option] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run [--approve-review-limit-increase TOTAL] [--approve-invocation-limit-increase TOTAL] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct status [--repo PATH] [--root PATH] [--json]\n       concoct help | version\n\n--prefer-task TASK-ID suggests one task during fresh selection; reagent still decides eligibility after inspecting the roadmap and repository guidance. It cannot be used while work is active. --roadmap PATH selects the authoritative roadmap for fresh work; relative paths resolve from --repo. Active work retains its recorded roadmap. --recover explicitly continues a failed or uncertain agent turn, resuming its saved session when available and preserving source, evidence and consumed limits. Explicit --codex PATH is repeated in generated run commands because provider selection is invocation-only.")

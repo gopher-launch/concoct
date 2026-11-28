@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gopher-launch/concoct/internal/codexapp"
 )
@@ -34,13 +35,57 @@ func TestRoleLabeledProseAndStructuredSummary(t *testing.T) {
 	s.result("iragent", codexapp.RoleResult{Disposition: "approved", Summary: "Checked candidate"})
 	s.finish()
 	text := out.String()
-	for _, want := range []string{"[reagent] Selected task.\n\n[reagent] Committed candidate.", "[iragent] Reviewing now."} {
+	for _, want := range []string{"[reagent] Selected task.", "[reagent] Committed candidate.", "[iragent] Reviewing now."} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %q", want, text)
 		}
 	}
 	if strings.Contains(text, "\"disposition\"") || !strings.Contains(text, "[iragent result] approved: Checked candidate") {
 		t.Fatalf("structured result leaked or lost: %q", text)
+	}
+}
+
+func TestStreamTimestampsMessageStartAcrossOffsetTransition(t *testing.T) {
+	location, err := time.LoadLocation("America/Vancouver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	times := []time.Time{
+		time.Date(2026, 1, 15, 9, 10, 11, 0, location),
+		time.Date(2026, 7, 15, 10, 20, 21, 0, location),
+		time.Date(2026, 7, 15, 17, 20, 22, 0, time.UTC),
+	}
+	index := 0
+	now := func() time.Time {
+		value := times[index]
+		index++
+		return value
+	}
+	var out bytes.Buffer
+	stream := newMessageStreamWithClock(&out, false, false, now)
+	role := func(string) string { return "reagent" }
+	for _, event := range []codexapp.Event{
+		{Kind: "item/agentMessage/delta", ThreadID: "writer", TurnID: "one", Raw: []byte(`{"itemId":"first","delta":"fragment "}`)},
+		{Kind: "item/agentMessage/delta", ThreadID: "writer", TurnID: "one", Raw: []byte(`{"itemId":"first","delta":"continued"}`)},
+		{Kind: "item/completed", ThreadID: "writer", TurnID: "one", Raw: []byte(`{"item":{"id":"first","type":"agentMessage","text":"fragment continued"}}`)},
+		{Kind: "item/completed", ThreadID: "writer", TurnID: "one", Raw: []byte(`{"item":{"id":"second","type":"agentMessage","text":"next message"}}`)},
+	} {
+		stream.event(event, role)
+	}
+	stream.result("reagent", codexapp.RoleResult{Disposition: "ready_for_review", Summary: "Candidate ready"})
+	stream.finish()
+	text := out.String()
+	for _, want := range []string{
+		"[2026-01-15 09:10:11 PST -08:00] [reagent] fragment continued",
+		"[2026-07-15 10:20:21 PDT -07:00] [reagent] next message",
+		"[2026-07-15 17:20:22 UTC +00:00] [reagent result] ready-for-review: Candidate ready",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %q", want, text)
+		}
+	}
+	if strings.Count(text, "2026-01-15 09:10:11") != 1 {
+		t.Fatalf("fragment received more than one timestamp: %q", text)
 	}
 }
 

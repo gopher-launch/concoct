@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gopher-launch/concoct/internal/codexapp"
 	"github.com/gopher-launch/concoct/internal/handoff"
@@ -67,6 +68,55 @@ func TestApprovalAndAnswerOptions(t *testing.T) {
 	}
 }
 
+func TestSummaryOrderingTimestampAndInvocationDuration(t *testing.T) {
+	local := time.FixedZone("NPT", 5*60*60+45*60)
+	now := func() time.Time { return time.Date(2026, 11, 28, 12, 34, 56, 0, local) }
+	elapsed := 2*time.Minute + 3456*time.Millisecond
+	state := handoff.State{Phase: "awaiting_approval", TaskID: "APP-002", MaxAttempts: 12, MaxAssessments: 3}
+	var out bytes.Buffer
+	displayWithContextAt(&out, state, false, commandContext{executable: "concoct"}, now, &elapsed)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) < 3 || !strings.Contains(lines[0], "Task: APP-002") || !strings.Contains(lines[1], "Status: awaiting-approval") || !strings.Contains(lines[2], "Elapsed: 2m3.456s") {
+		t.Fatalf("summary ordering or elapsed duration: %q", out.String())
+	}
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "[2026-11-28 12:34:56 NPT +05:45] ") {
+			t.Fatalf("untimestamped coordination message: %q", line)
+		}
+	}
+
+	out.Reset()
+	displayWithContextAt(&out, state, true, commandContext{}, now, &elapsed)
+	var record map[string]any
+	if err := json.Unmarshal(out.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	if got := record["invocation_duration_ms"]; got != float64(123456) {
+		t.Fatalf("JSON invocation duration = %#v, output=%q", got, out.String())
+	}
+	if strings.Contains(out.String(), "NPT") || strings.Contains(out.String(), "[2026-") {
+		t.Fatalf("timestamp prefix corrupted JSON: %q", out.String())
+	}
+}
+
+func TestInvalidRunReportsTimestampedElapsedTime(t *testing.T) {
+	start := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	times := []time.Time{start, start.Add(1500 * time.Millisecond), start.Add(1500 * time.Millisecond), start.Add(1500 * time.Millisecond)}
+	index := 0
+	now := func() time.Time {
+		value := times[index]
+		index++
+		return value
+	}
+	var stdout, stderr bytes.Buffer
+	if exit := runWithClock(nil, []string{"run", "--unknown", "value"}, &stdout, &stderr, nil, now); exit != 2 {
+		t.Fatalf("exit = %d", exit)
+	}
+	if stdout.Len() != 0 || !strings.Contains(stderr.String(), "[2026-11-28 12:00:01 UTC +00:00] concoct: unknown option --unknown") || !strings.Contains(stderr.String(), "Elapsed: 1.5s") {
+		t.Fatalf("invalid run output: stdout=%q stderr=%q", stdout.String(), stderr.String())
+	}
+}
+
 func TestHelpDocumentsPreferredTask(t *testing.T) {
 	var out bytes.Buffer
 	usage(&out)
@@ -98,7 +148,7 @@ func TestRecoveryPresentationIncludesContextualCommand(t *testing.T) {
 	s.InFlight = nil
 	s.ActiveRecovery = &handoff.Recovery{Role: "iragent", Step: "reviewing", Diagnostic: "/tmp/prior-provider.log"}
 	displayWithContext(&out, s, false, commandContext{executable: "/tmp/concoct tool", options: handoff.Options{Root: "/tmp/root;literal"}})
-	for _, want := range []string{"Concoct: recovering", "Failed role: iragent", "Pending step: reviewing", "Prior provider diagnostics: /tmp/prior-provider.log", "--recover"} {
+	for _, want := range []string{"Status: recovering", "Failed role: iragent", "Pending step: reviewing", "Prior provider diagnostics: /tmp/prior-provider.log", "--recover"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("recovering status missing %q in %s", want, out.String())
 		}
@@ -125,7 +175,7 @@ func TestRecoveryDispatchPresentationIsReadableAndJSONSafe(t *testing.T) {
 func TestCompletedPresentationOffersNextRunAndHistory(t *testing.T) {
 	var out bytes.Buffer
 	displayWithContext(&out, handoff.State{Phase: "completed", Repository: "/tmp/repo with space", Roadmap: "/tmp/repo with space/roadmap.md", TaskID: "APP-002", Candidate: "abc123", CompletionRecord: "/tmp/completion.json", Attempts: 5, MaxAttempts: 12}, false, commandContext{executable: "/tmp/concoct tool", options: handoff.Options{Root: "/tmp/external root"}})
-	for _, want := range []string{"Concoct: completed", "Task: APP-002", "Completion record: /tmp/completion.json", "No active work.", "'/tmp/concoct tool' run --repo '/tmp/repo with space' --root '/tmp/external root' --roadmap '/tmp/repo with space/roadmap.md'"} {
+	for _, want := range []string{"Status: completed", "Task: APP-002", "Completion record: /tmp/completion.json", "No active work.", "'/tmp/concoct tool' run --repo '/tmp/repo with space' --root '/tmp/external root' --roadmap '/tmp/repo with space/roadmap.md'"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %s", want, out.String())
 		}

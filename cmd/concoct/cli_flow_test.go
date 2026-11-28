@@ -114,7 +114,7 @@ func TestRejectedReviewIsNotAnnouncedAsApproval(t *testing.T) {
 	runner := &rejectedReviewRunner{repo: repo, evidence: filepath.Join(root, "task.md")}
 	var stdout, stderr bytes.Buffer
 	exit := run(context.Background(), []string{"run", "--repo", repo, "--root", root}, &stdout, &stderr, func(context.Context, string, io.Writer) (handoff.Runner, error) { return runner, nil })
-	if exit != 2 || runner.turns != 2 || !strings.Contains(stdout.String(), "[reagent result] ready-for-review: Candidate ready") || !strings.Contains(stdout.String(), "Concoct: invalid-result") || strings.Contains(stdout.String(), "[iragent result] approved") || strings.Contains(stdout.String(), "Approved wrong candidate") || !strings.Contains(stderr.String(), "review result identity") {
+	if exit != 2 || runner.turns != 2 || !strings.Contains(stdout.String(), "[reagent result] ready-for-review: Candidate ready") || !strings.Contains(stdout.String(), "Status: invalid-result") || !strings.Contains(stdout.String(), "Elapsed:") || strings.Contains(stdout.String(), "[iragent result] approved") || strings.Contains(stdout.String(), "Approved wrong candidate") || !strings.Contains(stderr.String(), "review result identity") {
 		t.Fatalf("rejected review presentation: exit=%d turns=%d stdout=%q stderr=%q", exit, runner.turns, stdout.String(), stderr.String())
 	}
 }
@@ -124,7 +124,7 @@ func TestPhaseLessFinalResultIsLabeledAfterSuccessfulRun(t *testing.T) {
 	runner := &rejectedReviewRunner{repo: repo, evidence: filepath.Join(root, "task.md"), phaseLess: true}
 	var stdout, stderr bytes.Buffer
 	exit := run(context.Background(), []string{"run", "--repo", repo, "--root", root}, &stdout, &stderr, func(context.Context, string, io.Writer) (handoff.Runner, error) { return runner, nil })
-	if exit != 0 || runner.turns != 1 || !strings.Contains(stdout.String(), "[reagent result] no-suitable-work: Nothing ready") || strings.Contains(stdout.String(), "[reagent] Nothing ready") || stderr.Len() != 0 {
+	if exit != 0 || runner.turns != 1 || !strings.Contains(stdout.String(), "[reagent result] no-suitable-work: Nothing ready") || !strings.Contains(stdout.String(), "Elapsed:") || strings.Contains(stdout.String(), "[reagent] Nothing ready") || stderr.Len() != 0 {
 		t.Fatalf("phase-less final presentation: exit=%d turns=%d stdout=%q stderr=%q", exit, runner.turns, stdout.String(), stderr.String())
 	}
 }
@@ -134,7 +134,7 @@ func TestPreferredTaskDeclineIsDisplayedAsSuccessfulNormalOutcome(t *testing.T) 
 	runner := &rejectedReviewRunner{repo: repo, preferenceRejected: true}
 	var stdout, stderr bytes.Buffer
 	exit := run(context.Background(), []string{"run", "--repo", repo, "--root", root, "--prefer-task", "APP-999"}, &stdout, &stderr, func(context.Context, string, io.Writer) (handoff.Runner, error) { return runner, nil })
-	for _, want := range []string{"[reagent result] task-preference-rejected: APP-999 is planned and not eligible", "Concoct: task-preference-rejected", "Invocations: 1/12"} {
+	for _, want := range []string{"[reagent result] task-preference-rejected: APP-999 is planned and not eligible", "Status: task-preference-rejected", "Invocations: 1/12"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Fatalf("decline output lacks %q: exit=%d stdout=%q stderr=%q", want, exit, stdout.String(), stderr.String())
 		}

@@ -21,29 +21,6 @@ Concoct coordinates one task through reagent implementation, independent iragent
 - `capabilities.md` describes current behavior and practical limits, organized by capability. It does not accumulate completed-task acceptance criteria, obsolete mechanisms or a chronological delivery log. Source remains the authority for implemented behavior.
 - Keep trial output, investigations, diagnostics and review records outside the project. Use focused deterministic checks for these follow-ups; another billable live trial is not required solely for presentation or bookkeeping changes.
 
-## CON-069 — Timestamp terminal messages and standardize run summaries
-
-- Kind: task
-- Status: ready
-- Priority: medium
-- Parent: none
-- Depends on: none
-
-**Objective:** Complete terminal presentation with message timestamps, consistent task/status summaries and elapsed invocation time.
-
-**Context:** Readable prose, reagent/iragent result labels, source attribution, blank lines and external provider diagnostics are already delivered. The recent successful output still lacks streamed message timestamps.
-
-**Acceptance criteria:**
-
-- Prefix each operator-facing terminal message with date and time in local time by default, identifying its timezone/offset. Honor the existing timezone selection mechanism, including `TZ`. Apply this to agent progress, completed results and Concoct coordination messages.
-- Timestamp a streamed message when it begins; preserve immediate chunk delivery and internal formatting without inserting a prefix into each fragment. Keep blank lines between distinct messages and retain clear source labels.
-- Present task summaries with `Task: ID` followed immediately by `Status: VALUE`. Replace the summary label `Concoct: integrated` with `Status: integrated`. Use the same ordering and labels in run summaries and `status` output.
-- Report elapsed wall time for each `concoct run ...` invocation, covering all agent turns and coordination within that command. A later continuation starts its own invocation timer; do not label cumulative task time or a per-turn timeout as this duration.
-- Measure elapsed duration with a monotonic clock and report it on normal completion and handled stop/error paths, including a stop awaiting operator input or approval. Use a readable duration format.
-- Preserve readable prose, hyphenated public statuses, quiet-mode summaries and external provider diagnostics. Keep explicit JSON output machine-readable; timestamp prefixes must not corrupt its records. Expose invocation duration as a numeric value with a documented unit in the relevant JSON summary.
-
-**Verification:** Use injected clocks and output fixtures for fragmented messages, source switches, result messages, local/UTC display, an offset transition, summary ordering and elapsed time across multiple turns. Cover completion, approval wait, handled error and interruption, plus quiet/JSON output. No live provider run is required.
-
 ## CON-070 — Retain completed assessment counts when continuing earlier records
 
 - Kind: task
@@ -69,10 +46,10 @@ Concoct coordinates one task through reagent implementation, independent iragent
 ## CON-073 — Provide a skill for the established Concoct operator workflow
 
 - Kind: task
-- Status: planned
+- Status: ready
 - Priority: low
 - Parent: none
-- Depends on: CON-069
+- Depends on: none
 
 **Objective:** Package the viable Concoct workflow as a reusable skill after its command-context, output and artifact-location changes settle.
 

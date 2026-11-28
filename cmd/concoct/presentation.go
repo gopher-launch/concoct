@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/gopher-launch/concoct/internal/codexapp"
 )
@@ -94,10 +95,15 @@ type messageStream struct {
 	emitted    map[string]bool
 	candidates []string
 	explicit   bool
+	now        func() time.Time
 }
 
 func newMessageStream(w io.Writer, jsonMode, quiet bool) *messageStream {
-	return &messageStream{w: w, json: jsonMode, quiet: quiet, role: "agent", phases: make(map[string]string), pending: make(map[string]string), ordinary: make(map[string]bool), emitted: make(map[string]bool)}
+	return newMessageStreamWithClock(w, jsonMode, quiet, time.Now)
+}
+
+func newMessageStreamWithClock(w io.Writer, jsonMode, quiet bool, now func() time.Time) *messageStream {
+	return &messageStream{w: w, json: jsonMode, quiet: quiet, role: "agent", phases: make(map[string]string), pending: make(map[string]string), ordinary: make(map[string]bool), emitted: make(map[string]bool), now: now}
 }
 
 func (s *messageStream) resetItems() {
@@ -248,7 +254,7 @@ func (s *messageStream) emitDelta(itemID, delta string) {
 		} else {
 			fmt.Fprint(s.w, "\n")
 		}
-		fmt.Fprintf(s.w, "[%s] ", s.role)
+		fmt.Fprintf(s.w, "%s [%s] ", terminalTimestamp(s.now()), s.role)
 		s.open, s.seen = true, true
 	}
 	fmt.Fprint(s.w, delta)
@@ -296,8 +302,12 @@ func (s *messageStream) result(role string, result codexapp.RoleResult) {
 			s.breaks++
 		}
 	}
-	fmt.Fprintf(s.w, "[%s result] %s: %s\n", report.Role, report.Disposition, report.Summary)
+	fmt.Fprintf(s.w, "%s [%s result] %s: %s\n", terminalTimestamp(s.now()), report.Role, report.Disposition, report.Summary)
 	s.seen, s.breaks, s.open = true, 1, false
+}
+
+func terminalTimestamp(now time.Time) string {
+	return "[" + now.Format("2006-01-02 15:04:05 MST -07:00") + "]"
 }
 
 func (s *messageStream) finish() {
