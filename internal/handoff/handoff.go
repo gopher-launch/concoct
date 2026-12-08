@@ -25,61 +25,62 @@ import (
 // State contains coordination facts. Engineering and review prose belongs in
 // task.md and numbered review files, which agents maintain with ordinary tools.
 type State struct {
-	Repository           string                                  `json:"repository"`
-	ProjectID            string                                  `json:"project_id,omitempty"`
-	ProjectDirectory     string                                  `json:"project_directory,omitempty"`
-	TaskArtifactID       string                                  `json:"task_artifact_id,omitempty"`
-	TaskDirectory        string                                  `json:"task_directory,omitempty"`
-	RunID                string                                  `json:"run_id,omitempty"`
-	RunDirectory         string                                  `json:"run_directory,omitempty"`
-	InvocationDirectory  string                                  `json:"invocation_directory,omitempty"`
-	Roadmap              string                                  `json:"roadmap,omitempty"`
-	Capabilities         string                                  `json:"capabilities,omitempty"`
-	Parent               string                                  `json:"parent"`
-	Base                 string                                  `json:"base"`
-	Branch               string                                  `json:"branch,omitempty"`
-	TaskID               string                                  `json:"task_id,omitempty"`
-	Candidate            string                                  `json:"candidate,omitempty"`
-	Phase                string                                  `json:"phase"`
-	Evidence             string                                  `json:"evidence,omitempty"`
-	ReviewEvidence       string                                  `json:"review_evidence,omitempty"`
-	Verdict              string                                  `json:"verdict,omitempty"`
-	Summary              string                                  `json:"summary,omitempty"`
-	ReagentSummary       string                                  `json:"reagent_summary,omitempty"`
-	ReviewSummary        string                                  `json:"review_summary,omitempty"`
-	Findings             []string                                `json:"findings,omitempty"`
-	Assessments          int                                     `json:"assessments"`
-	MaxAssessments       int                                     `json:"max_assessments"`
-	LimitPhase           string                                  `json:"limit_phase,omitempty"`
-	LimitIncreases       []LimitIncrease                         `json:"limit_increases,omitempty"`
-	ApprovedCommit       string                                  `json:"approved_commit,omitempty"`
-	AuthorizedCommit     string                                  `json:"authorized_commit,omitempty"`
-	Question             *codexapp.RoleQuestion                  `json:"question,omitempty"`
-	QuestionRole         dispatch.Role                           `json:"question_role,omitempty"`
-	BlockedPhase         string                                  `json:"blocked_phase,omitempty"`
-	Answer               string                                  `json:"answer,omitempty"`
-	Profiles             map[dispatch.Role]codexapp.RoleSettings `json:"profiles"`
-	Threads              map[string]string                       `json:"threads,omitempty"`
-	RoleTurns            map[string]bool                         `json:"role_turns,omitempty"`
-	InFlight             *InFlight                               `json:"in_flight,omitempty"`
-	PendingStep          string                                  `json:"pending_step,omitempty"`
-	Recoveries           []Recovery                              `json:"recoveries,omitempty"`
-	ActiveRecovery       *Recovery                               `json:"active_recovery,omitempty"`
-	Attempts             int                                     `json:"attempts"`
-	MaxAttempts          int                                     `json:"max_attempts"`
-	TurnTimeout          time.Duration                           `json:"turn_timeout,omitempty"`
-	StallTimeout         time.Duration                           `json:"stall_timeout,omitempty"`
-	LastResult           *codexapp.RoleResult                    `json:"last_result,omitempty"`
-	LastRole             dispatch.Role                           `json:"last_role,omitempty"`
-	LastError            string                                  `json:"last_error,omitempty"`
-	RejectedEvidence     string                                  `json:"rejected_evidence,omitempty"`
-	RejectedEvidencePath string                                  `json:"rejected_evidence_path,omitempty"`
-	RejectedStep         string                                  `json:"rejected_step,omitempty"`
-	Diagnostics          string                                  `json:"diagnostics,omitempty"`
-	CompletionRecord     string                                  `json:"completion_record,omitempty"`
-	CompletedAt          time.Time                               `json:"completed_at,omitempty"`
-	Updated              time.Time                               `json:"updated"`
-	PreferredTask        string                                  `json:"-"`
+	Repository             string                                  `json:"repository"`
+	ProjectID              string                                  `json:"project_id,omitempty"`
+	ProjectDirectory       string                                  `json:"project_directory,omitempty"`
+	TaskArtifactID         string                                  `json:"task_artifact_id,omitempty"`
+	TaskDirectory          string                                  `json:"task_directory,omitempty"`
+	RunID                  string                                  `json:"run_id,omitempty"`
+	RunDirectory           string                                  `json:"run_directory,omitempty"`
+	InvocationDirectory    string                                  `json:"invocation_directory,omitempty"`
+	Roadmap                string                                  `json:"roadmap,omitempty"`
+	Capabilities           string                                  `json:"capabilities,omitempty"`
+	Parent                 string                                  `json:"parent"`
+	Base                   string                                  `json:"base"`
+	Branch                 string                                  `json:"branch,omitempty"`
+	TaskID                 string                                  `json:"task_id,omitempty"`
+	Candidate              string                                  `json:"candidate,omitempty"`
+	Phase                  string                                  `json:"phase"`
+	Evidence               string                                  `json:"evidence,omitempty"`
+	ReviewEvidence         string                                  `json:"review_evidence,omitempty"`
+	Verdict                string                                  `json:"verdict,omitempty"`
+	Summary                string                                  `json:"summary,omitempty"`
+	ReagentSummary         string                                  `json:"reagent_summary,omitempty"`
+	ReviewSummary          string                                  `json:"review_summary,omitempty"`
+	Findings               []string                                `json:"findings,omitempty"`
+	Assessments            int                                     `json:"assessments"`
+	MaxAssessments         int                                     `json:"max_assessments"`
+	LimitPhase             string                                  `json:"limit_phase,omitempty"`
+	LimitIncreases         []LimitIncrease                         `json:"limit_increases,omitempty"`
+	ApprovedCommit         string                                  `json:"approved_commit,omitempty"`
+	AuthorizedCommit       string                                  `json:"authorized_commit,omitempty"`
+	Question               *codexapp.RoleQuestion                  `json:"question,omitempty"`
+	QuestionRole           dispatch.Role                           `json:"question_role,omitempty"`
+	BlockedPhase           string                                  `json:"blocked_phase,omitempty"`
+	Answer                 string                                  `json:"answer,omitempty"`
+	Profiles               map[dispatch.Role]codexapp.RoleSettings `json:"profiles"`
+	Threads                map[string]string                       `json:"threads,omitempty"`
+	RoleTurns              map[string]bool                         `json:"role_turns,omitempty"`
+	InFlight               *InFlight                               `json:"in_flight,omitempty"`
+	PendingStep            string                                  `json:"pending_step,omitempty"`
+	Recoveries             []Recovery                              `json:"recoveries,omitempty"`
+	ActiveRecovery         *Recovery                               `json:"active_recovery,omitempty"`
+	Attempts               int                                     `json:"attempts"`
+	MaxAttempts            int                                     `json:"max_attempts"`
+	TurnTimeout            time.Duration                           `json:"turn_timeout,omitempty"`
+	StallTimeout           time.Duration                           `json:"stall_timeout,omitempty"`
+	LastResult             *codexapp.RoleResult                    `json:"last_result,omitempty"`
+	LastRole               dispatch.Role                           `json:"last_role,omitempty"`
+	LastError              string                                  `json:"last_error,omitempty"`
+	RejectedEvidence       string                                  `json:"rejected_evidence,omitempty"`
+	RejectedEvidencePath   string                                  `json:"rejected_evidence_path,omitempty"`
+	RejectedStep           string                                  `json:"rejected_step,omitempty"`
+	RejectedPriorCandidate string                                  `json:"rejected_prior_candidate,omitempty"`
+	Diagnostics            string                                  `json:"diagnostics,omitempty"`
+	CompletionRecord       string                                  `json:"completion_record,omitempty"`
+	CompletedAt            time.Time                               `json:"completed_at,omitempty"`
+	Updated                time.Time                               `json:"updated"`
+	PreferredTask          string                                  `json:"-"`
 }
 
 // LimitIncrease records an operator-authorized change to a total execution
@@ -1754,6 +1755,7 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 				return halt(dir, s, "invalid_result", fmt.Errorf("correction requires same task and a distinct candidate"))
 			}
 			priorBranch := s.Branch
+			priorCandidate := s.Candidate
 			s.TaskID = result.TaskID
 			s.Candidate = result.Candidate
 			if step == "engineering" {
@@ -1767,6 +1769,9 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 			evidence := taskEvidencePath(dir, s.Roadmap, s.TaskID)
 			if result.Evidence != "" && result.Evidence != evidence {
 				s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep = result.Evidence, evidence, step
+				if step == "correcting" {
+					s.RejectedPriorCandidate = priorCandidate
+				}
 				return halt(dir, s, "invalid_result", evidenceMismatchError(result.Evidence, evidence))
 			}
 			if err := verifyEvidence(s.Repository, evidence); err != nil {
@@ -1851,6 +1856,7 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 	default:
 		return halt(dir, s, "invalid_result", fmt.Errorf("unsupported step %q", step))
 	}
+	s.RejectedPriorCandidate = ""
 	if err := save(dir, s); err != nil {
 		return s, err
 	}
@@ -1896,7 +1902,8 @@ func continueRejectedEvidence(dir string, s State) (State, error) {
 			return s, fmt.Errorf("--recover rejected: candidate binding changed: %w", err)
 		}
 	case "correcting":
-		if result.Disposition != "ready_for_review" || result.TaskID != s.TaskID || result.Candidate == "" || result.Candidate == s.Candidate {
+		priorCandidate := s.RejectedPriorCandidate
+		if result.Disposition != "ready_for_review" || result.TaskID != s.TaskID || result.Candidate == "" || priorCandidate == "" || result.Candidate == priorCandidate {
 			return s, fmt.Errorf("--recover rejected: saved correction result has ambiguous task or candidate identity")
 		}
 		check := s
@@ -1904,6 +1911,10 @@ func continueRejectedEvidence(dir string, s State) (State, error) {
 		if err := verifyCandidate(check); err != nil {
 			return s, fmt.Errorf("--recover rejected: candidate binding changed: %w", err)
 		}
+		if _, err := git(s.Repository, "merge-base", "--is-ancestor", priorCandidate, result.Candidate); err != nil {
+			return s, fmt.Errorf("--recover rejected: corrected candidate %s is not based on prior candidate %s: %w", result.Candidate, priorCandidate, err)
+		}
+		s.Candidate = priorCandidate
 	case "reviewing":
 		if (result.Disposition != "approved" && result.Disposition != "changes_requested") || result.TaskID != s.TaskID || result.Candidate != s.Candidate {
 			return s, fmt.Errorf("--recover rejected: saved review result has ambiguous task or candidate identity")
@@ -1928,7 +1939,7 @@ func continueRejectedEvidence(dir string, s State) (State, error) {
 	default:
 		return s, fmt.Errorf("--recover rejected: unsupported rejected workflow step %q", s.RejectedStep)
 	}
-	s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep = "", "", ""
+	s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep, s.RejectedPriorCandidate = "", "", "", ""
 	return routeResult(dir, s, recoveryRole(step), step, result)
 }
 

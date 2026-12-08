@@ -19,21 +19,23 @@ import (
 )
 
 type fakeRunner struct {
-	repo                   string
-	turns                  int
-	prompts                []string
-	output                 []string
-	stopCalls              int
-	fail                   error
-	immediate              error
-	models                 []codexapp.Model
-	evidenceDir            string
-	skipTaskEvidence       bool
-	skipReviewEvidence     bool
-	reportEvidence         bool
-	evidenceOverride       string
-	reviewEvidenceOverride string
-	beforeTurn             func(string)
+	repo                       string
+	turns                      int
+	prompts                    []string
+	output                     []string
+	stopCalls                  int
+	fail                       error
+	immediate                  error
+	models                     []codexapp.Model
+	evidenceDir                string
+	skipTaskEvidence           bool
+	skipReviewEvidence         bool
+	reportEvidence             bool
+	evidenceOverride           string
+	reviewEvidenceOverride     string
+	correctionEvidenceOverride string
+	syncReviewCandidate        bool
+	beforeTurn                 func(string)
 }
 
 func (f *fakeRunner) Models(context.Context) ([]codexapp.Model, error) { return f.models, nil }
@@ -63,8 +65,12 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 	result := f.output[f.turns-1]
 	parsed, _ := codexapp.ParseRoleResult(result)
 	if s.Role == "reagent" && parsed.Disposition == "ready_for_review" {
-		gitTest(f.repo, "switch", "-qc", "task/APP-002")
-		os.WriteFile(filepath.Join(f.repo, "feature.txt"), []byte("done\n"), 0600)
+		if gitTest(f.repo, "branch", "--list", "task/APP-002") == "" {
+			gitTest(f.repo, "switch", "-qc", "task/APP-002")
+		} else {
+			gitTest(f.repo, "switch", "-q", "task/APP-002")
+		}
+		os.WriteFile(filepath.Join(f.repo, "feature.txt"), []byte(fmt.Sprintf("done-%d\n", f.turns)), 0600)
 		gitTest(f.repo, "add", "feature.txt")
 		gitTest(f.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "implement")
 		head := gitTest(f.repo, "rev-parse", "HEAD")
@@ -72,6 +78,13 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 			f.output[i] = strings.ReplaceAll(f.output[i], "CANDIDATE", head)
 		}
 		result = f.output[f.turns-1]
+		if f.turns >= 3 {
+			var fields map[string]any
+			_ = json.Unmarshal([]byte(result), &fields)
+			fields["candidate"] = head
+			body, _ := json.Marshal(fields)
+			result = string(body)
+		}
 		if f.evidenceDir != "" && !f.skipTaskEvidence {
 			evidence := taskEvidencePath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002")
 			writeEvidence(evidence)
@@ -79,20 +92,35 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 				var fields map[string]any
 				_ = json.Unmarshal([]byte(result), &fields)
 				fields["evidence"] = evidence
-				if f.evidenceOverride != "" {
-					fields["evidence"] = f.evidenceOverride
+				override := f.evidenceOverride
+				if f.turns >= 3 && f.correctionEvidenceOverride != "" {
+					override = f.correctionEvidenceOverride
+				}
+				if override != "" {
+					fields["evidence"] = override
 				}
 				body, _ := json.Marshal(fields)
 				result = string(body)
 			}
 		}
 	} else if f.evidenceDir != "" && !f.skipReviewEvidence {
-		evidence := reviewPath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002", 1)
+		reviewNumber := 1
+		if f.turns >= 4 {
+			reviewNumber = 2
+		}
+		evidence := reviewPath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002", reviewNumber)
 		writeEvidence(evidence)
 		if f.reportEvidence && f.reviewEvidenceOverride != "" {
 			var fields map[string]any
 			_ = json.Unmarshal([]byte(result), &fields)
 			fields["evidence"] = f.reviewEvidenceOverride
+			body, _ := json.Marshal(fields)
+			result = string(body)
+		}
+		if f.syncReviewCandidate {
+			var fields map[string]any
+			_ = json.Unmarshal([]byte(result), &fields)
+			fields["candidate"] = gitTest(f.repo, "rev-parse", "HEAD")
 			body, _ := json.Marshal(fields)
 			result = string(body)
 		}
@@ -691,6 +719,36 @@ func TestRecoverReviewEvidenceMismatchCountsAssessmentOnce(t *testing.T) {
 	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
 	if err != nil || state.Attempts != 2 || state.Assessments != 1 {
 		t.Fatalf("repeated continuation changed counts: %+v %v", state, err)
+	}
+}
+
+func TestRecoverCorrectionEvidenceMismatchClearsPriorReviewWithoutNewConsumption(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := filepath.Join(root, "wrong", "correction.md")
+	writeEvidence(wrong)
+	fake := &fakeRunner{
+		repo: repo, evidenceDir: dir, reportEvidence: true, correctionEvidenceOverride: wrong, models: model(),
+		syncReviewCandidate: true, output: []string{
+			result("ready_for_review", "Initial", "APP-002", "CANDIDATE"),
+			result("changes_requested", "Needs correction", "APP-002", "CANDIDATE"),
+			result("ready_for_review", "Corrected", "APP-002", "CANDIDATE"),
+			result("approved", "Approved", "APP-002", "CANDIDATE"),
+		},
+	}
+	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err == nil || state.Phase != "invalid_result" || state.RejectedStep != "correcting" || state.RejectedPriorCandidate == "" || state.Attempts != 3 || state.Assessments != 1 {
+		t.Fatalf("expected rejected correction: %+v %v", state, err)
+	}
+	prior := state.RejectedPriorCandidate
+	fake.correctionEvidenceOverride = ""
+	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err != nil || state.Phase != "awaiting_approval" || state.Candidate == prior || state.Attempts != 4 || state.Assessments != 2 || state.ReviewEvidence == "" || !strings.HasSuffix(state.ReviewEvidence, "review-02.md") || state.RejectedPriorCandidate != "" {
+		t.Fatalf("correction continuation did not clear stale review state or preserve consumption: %+v %v", state, err)
 	}
 }
 
