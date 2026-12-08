@@ -19,19 +19,21 @@ import (
 )
 
 type fakeRunner struct {
-	repo               string
-	turns              int
-	prompts            []string
-	output             []string
-	stopCalls          int
-	fail               error
-	immediate          error
-	models             []codexapp.Model
-	evidenceDir        string
-	skipTaskEvidence   bool
-	skipReviewEvidence bool
-	reportEvidence     bool
-	beforeTurn         func(string)
+	repo                   string
+	turns                  int
+	prompts                []string
+	output                 []string
+	stopCalls              int
+	fail                   error
+	immediate              error
+	models                 []codexapp.Model
+	evidenceDir            string
+	skipTaskEvidence       bool
+	skipReviewEvidence     bool
+	reportEvidence         bool
+	evidenceOverride       string
+	reviewEvidenceOverride string
+	beforeTurn             func(string)
 }
 
 func (f *fakeRunner) Models(context.Context) ([]codexapp.Model, error) { return f.models, nil }
@@ -77,12 +79,23 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 				var fields map[string]any
 				_ = json.Unmarshal([]byte(result), &fields)
 				fields["evidence"] = evidence
+				if f.evidenceOverride != "" {
+					fields["evidence"] = f.evidenceOverride
+				}
 				body, _ := json.Marshal(fields)
 				result = string(body)
 			}
 		}
 	} else if f.evidenceDir != "" && !f.skipReviewEvidence {
-		writeEvidence(reviewPath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002", 1))
+		evidence := reviewPath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002", 1)
+		writeEvidence(evidence)
+		if f.reportEvidence && f.reviewEvidenceOverride != "" {
+			var fields map[string]any
+			_ = json.Unmarshal([]byte(result), &fields)
+			fields["evidence"] = f.reviewEvidenceOverride
+			body, _ := json.Marshal(fields)
+			result = string(body)
+		}
 	}
 	return codexapp.TurnOutcome{ThreadID: id, TurnID: s.Role + "-turn", Status: "completed", FinalText: result}, nil
 }
@@ -632,6 +645,52 @@ func TestTaskEvidenceMustMatchSelectedRoadmapNamespace(t *testing.T) {
 	want := taskEvidencePath(dir, filepath.Join(repo, "roadmap.md"), "APP-002")
 	if err == nil || !strings.Contains(err.Error(), "task evidence must be the selected roadmap task file "+want) || s.Phase != "invalid_result" || fake.turns != 1 || s.Evidence != "" {
 		t.Fatalf("wrong roadmap evidence accepted: %+v %v", s, err)
+	}
+}
+
+func TestRecoverEvidenceMismatchAssociatesSelectionWithoutNewInvocation(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := filepath.Join(root, "wrong", "task.md")
+	writeEvidence(wrong)
+	fake := &fakeRunner{repo: repo, evidenceDir: dir, reportEvidence: true, evidenceOverride: wrong, models: model(), output: []string{result("ready_for_review", "Ready", "APP-002", "CANDIDATE"), result("approved", "Approved", "APP-002", "CANDIDATE")}}
+	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err == nil || state.Phase != "invalid_result" || state.Attempts != 1 || state.RejectedEvidencePath == "" {
+		t.Fatalf("expected rejected selection: %+v %v", state, err)
+	}
+	fake.evidenceOverride = ""
+	fake.reviewEvidenceOverride = ""
+	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 2 || state.Assessments != 1 || state.TaskDirectory == "" || state.Evidence == "" || strings.Contains(state.Evidence, "/selections/") {
+		t.Fatalf("evidence mismatch continuation: %+v %v", state, err)
+	}
+}
+
+func TestRecoverReviewEvidenceMismatchCountsAssessmentOnce(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := filepath.Join(root, "wrong", "review.md")
+	writeEvidence(wrong)
+	fake := &fakeRunner{repo: repo, evidenceDir: dir, reportEvidence: true, evidenceOverride: "", reviewEvidenceOverride: wrong, models: model(), output: []string{result("ready_for_review", "Ready", "APP-002", "CANDIDATE"), result("approved", "Approved", "APP-002", "CANDIDATE")}}
+	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err == nil || state.Phase != "invalid_result" || state.Attempts != 2 || state.Assessments != 0 {
+		t.Fatalf("expected rejected review: %+v %v", state, err)
+	}
+	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 2 || state.Assessments != 1 || state.ReviewEvidence == "" {
+		t.Fatalf("review mismatch continuation: %+v %v", state, err)
+	}
+	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err != nil || state.Attempts != 2 || state.Assessments != 1 {
+		t.Fatalf("repeated continuation changed counts: %+v %v", state, err)
 	}
 }
 

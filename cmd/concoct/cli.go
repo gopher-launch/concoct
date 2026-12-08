@@ -362,6 +362,13 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 		terminalPrintln(w, now, "To explicitly recover the stopped turn after inspecting its diagnostics and preserved work:", shellCommand(command.executable, args...))
 		terminalPrintln(w, now, "Recovery is refused when a complete recorded process identity is live or cannot be inspected, when the pending step is ambiguous, or when review/integration source bindings are unsafe. Missing or incomplete legacy process identities are treated as missing diagnostics and do not by themselves prevent explicit recovery.")
 	}
+	if s.Phase == "invalid_result" && s.RejectedEvidencePath != "" {
+		terminalPrintf(w, now, "Submitted evidence: %s\n", s.RejectedEvidence)
+		terminalPrintf(w, now, "Required exact evidence path: %s\n", s.RejectedEvidencePath)
+		args := continuationArgs(command, s)
+		args = append(args, "--recover")
+		terminalPrintln(w, now, "To continue this evidence-only rejection after verifying the saved result, candidate and selected file:", shellCommand(command.executable, args...))
+	}
 	if s.Phase == "completed" {
 		terminalPrintln(w, now, "No active work. To start the next ready task from the current clean checkout:", shellCommand(command.executable, continuationArgs(command, s)...))
 	}
@@ -389,6 +396,7 @@ func readableDuration(value time.Duration) string {
 }
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: concoct run [--prefer-task TASK-ID] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH] [--reagent-model MODEL] [--iragent-model MODEL] [--reagent-effort EFFORT] [--iragent-effort EFFORT] [--dispatch-limit N] [--review-limit N] [--turn-timeout DURATION] [--stall-timeout DURATION] [--json] [--quiet]\n       concoct run --answer TEXT [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run --approve COMMIT [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run --recover [continued role model/effort option] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run [--approve-review-limit-increase TOTAL] [--approve-invocation-limit-increase TOTAL] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct status [--repo PATH] [--root PATH] [--json]\n       concoct help | version\n\n--prefer-task TASK-ID suggests one task during fresh selection; reagent still decides eligibility after inspecting the roadmap and repository guidance. It cannot be used while work is active. --roadmap PATH selects the authoritative roadmap for fresh work; relative paths resolve from --repo. Active work retains its recorded roadmap. --recover explicitly continues a failed or uncertain agent turn, resuming its saved session when available and preserving source, evidence and consumed limits. Explicit --codex PATH is repeated in generated run commands because provider selection is invocation-only.")
+	fmt.Fprintln(w, "--recover also continues an evidence-only invalid result after revalidating its saved structured result, exact candidate and required external evidence path.")
 }
 
 func handoffRoleForStep(step string) string {

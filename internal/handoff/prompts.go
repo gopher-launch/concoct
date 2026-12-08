@@ -32,6 +32,7 @@ func promptForStep(s State, root, step string) (string, error) {
 		context = fmt.Sprintf("Selected roadmap: %s\nApplicable capabilities: %s\n", s.Roadmap, s.Capabilities)
 	}
 	context += "Authoritative selected roadmap contents follow between markers.\n<selected-roadmap>\n" + string(roadmapMarkdown) + "\n</selected-roadmap>\n"
+	context += "Evidence binding rule: copy the exact supplied absolute evidence path literally into the structured evidence field, with no Markdown link, label or surrounding prose.\n"
 	var prompt string
 	switch step {
 	case "engineering":
