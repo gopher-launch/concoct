@@ -1,7 +1,7 @@
 ---
 version: 1
 project: concoct
-updated: 2026-11-28
+updated: 2026-12-08
 ---
 
 # Concoct implementation roadmap
@@ -20,6 +20,28 @@ Concoct coordinates one task through reagent implementation, independent iragent
 - `Depends on` names unfinished tasks still present in this roadmap. Remove a prerequisite reference only when delivery has satisfied it. Missing or misspelled references remain errors, never implicit evidence of completion. Retire epic/feature entries when they no longer organize unfinished work.
 - `capabilities.md` describes current behavior and practical limits, organized by capability. It does not accumulate completed-task acceptance criteria, obsolete mechanisms or a chronological delivery log. Source remains the authority for implemented behavior.
 - Keep trial output, investigations, diagnostics and review records outside the project. Use focused deterministic checks for these follow-ups; another billable live trial is not required solely for presentation or bookkeeping changes.
+
+## CON-080 — Recover rejected evidence-path handoffs
+
+- Kind: task
+- Status: ready
+- Priority: high
+- Parent: none
+- Depends on: none
+
+**Objective:** Let an operator safely continue an otherwise valid agent handoff when its structured `evidence` field differs from the selected run's exact required path.
+
+**Context:** Two Curu handoffs stopped at terminal `invalid_result` despite valid committed candidates and readable evidence at Concoct's required path. In CURU-033, a correction result put a Markdown link and check summary in `evidence` instead of the literal `task.md` path; the previous review verdict remained visible for the new candidate. In CURU-035, the initial selection result put a plain absolute project-root path in `evidence`, but the actual `task.md` was at the selection run's path supplied in the reagent prompt. Plain `run` could not advance and `run --recover` refused `invalid_result`. The latter case required manually associating the selection run with a task directory and rebasing saved artifact paths as well as correcting the state. Exact-path validation is right; the terminal dead end is the defect.
+
+**Acceptance criteria:**
+
+- Keep exact evidence-path validation for task and review results. Do not silently parse a path out of arbitrary Markdown or prose, or treat a malformed field as independent approval.
+- Provide an explicit, documented continuation for an otherwise valid result rejected only because its `evidence` field differs from the selected path. Revalidate the saved structured result, the recorded task and candidate identity, the clean checkout at the exact candidate commit, and the readable selected external evidence file before advancing. Reject changed or ambiguous bindings.
+- On successful continuation of a rejected initial `ready_for_review` selection, perform the ordinary task association: move the selection run under its task directory, update run metadata, and rebase all saved artifact paths before entering `reviewing`. On a rejected correction, enter `reviewing` for that candidate and clear the prior review verdict, findings, summary, and review-evidence binding as the normal accepted handoff does. Preserve completed assessment and invocation counts, authorized limits, task evidence, and audit trail. Do not require another source commit or count a new assessment for the rejected result.
+- Apply the same safety principle to an otherwise valid independent review result with only an evidence-field mismatch: a completed assessment is counted once only after its exact candidate and selected review file pass validation. Do not overwrite or reuse an earlier numbered review.
+- Make the error and status output identify the submitted value, required exact path, and supported continuation command. Tell agents in every role prompt to copy the exact supplied evidence path into `evidence` as a literal absolute path, with no Markdown or prose. Keep the file's final task location separate from the pre-selection path used in the initial result.
+
+**Verification:** Use deterministic handoff fixtures for the CURU-035-shaped initial selection state, the CURU-033-shaped correction state, and an independent-review state. Exercise both Markdown-wrapped and wrong-directory evidence fields; explicit continuation; unchanged and changed candidate/evidence bindings; run association and path rebasing; stale prior-review clearing; no duplicate assessments or invocations; limit preservation; and repeated continuation. Check the CLI help and README against the implemented command. No new live Curu run is required.
 
 ## CON-070 — Retain completed assessment counts when continuing earlier records
 
