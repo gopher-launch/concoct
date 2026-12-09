@@ -1315,8 +1315,16 @@ func reconcileLegacyAssessment(dir string, s *State) (bool, string) {
 	if s.Assessments != 0 || (s.Phase != "reviewed" && s.Phase != "awaiting_approval" && s.Phase != "correcting" && s.Phase != "limit_exhausted") {
 		return false, ""
 	}
-	if s.Phase == "limit_exhausted" && s.LimitPhase != "awaiting_approval" && s.LimitPhase != "correcting" {
-		return false, ""
+	pending := s.Phase
+	if s.Phase == "limit_exhausted" {
+		var err error
+		pending, err = pendingLimitPhase(*s)
+		if err != nil {
+			return false, "legacy assessment count not inferred: limit-exhausted pending phase is ambiguous"
+		}
+		if pending != "awaiting_approval" && pending != "correcting" && pending != "integrating" {
+			return false, "legacy assessment count not inferred: limit-exhausted pending phase is unsupported"
+		}
 	}
 	if s.TaskID == "" || s.Candidate == "" || s.ReviewEvidence == "" || s.LastResult == nil || s.LastRole != dispatch.Iragent {
 		return false, "legacy assessment count not inferred: insufficient structured metadata"
@@ -1327,10 +1335,10 @@ func reconcileLegacyAssessment(dir string, s *State) (bool, string) {
 	if s.Verdict != s.LastResult.Disposition || (s.Verdict != "approved" && s.Verdict != "changes_requested") {
 		return false, "legacy assessment count not inferred: conflicting structured metadata"
 	}
-	if s.Verdict == "approved" && (s.Phase != "reviewed" && s.Phase != "awaiting_approval" && !(s.Phase == "limit_exhausted" && s.LimitPhase == "awaiting_approval")) {
+	if s.Verdict == "approved" && pending != "reviewed" && pending != "awaiting_approval" && pending != "integrating" {
 		return false, "legacy assessment count not inferred: approval boundary is incomplete"
 	}
-	if s.Verdict == "changes_requested" && (s.Phase != "reviewed" && s.Phase != "correcting" && !(s.Phase == "limit_exhausted" && s.LimitPhase == "correcting")) {
+	if s.Verdict == "changes_requested" && pending != "reviewed" && pending != "correcting" {
 		return false, "legacy assessment count not inferred: correction boundary is incomplete"
 	}
 	if s.Verdict == "approved" && (s.ApprovedCommit == "" || s.ApprovedCommit != s.Candidate) {

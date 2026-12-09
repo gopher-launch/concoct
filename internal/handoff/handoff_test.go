@@ -851,6 +851,34 @@ func TestLegacyCorrectionAssessmentCountsBeforeLimitEnforcement(t *testing.T) {
 	}
 }
 
+func TestLegacyLimitExhaustedWithoutPendingPhaseCountsApprovedAssessment(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, state := legacyAssessmentState(t, repo, root, "approved")
+	state.Phase, state.LimitPhase, state.Attempts = "limit_exhausted", "", state.MaxAttempts
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(Options{Repository: repo, Root: root})
+	if err != nil || status.Assessments != 1 || status.LimitPhase != "" {
+		t.Fatalf("legacy exhausted approval reconciliation: %+v %v", status, err)
+	}
+}
+
+func TestLegacyLimitExhaustedWithoutPendingPhaseCountsCorrectionAssessment(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, state := legacyAssessmentState(t, repo, root, "changes_requested")
+	state.Phase, state.LimitPhase, state.MaxAssessments = "limit_exhausted", "", 1
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(Options{Repository: repo, Root: root})
+	if err != nil || status.Assessments != 1 || status.LimitPhase != "" {
+		t.Fatalf("legacy exhausted correction reconciliation: %+v %v", status, err)
+	}
+}
+
 func TestLegacyAssessmentConflictingMetadataIsNotCounted(t *testing.T) {
 	repo := testRepo(t)
 	root := t.TempDir()
