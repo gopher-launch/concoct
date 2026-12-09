@@ -1,10 +1,25 @@
 # Concoct
 
-Concoct coordinates one bounded roadmap task through reagent implementation, independent iragent review, correction when needed, and operator-authorized local integration. It never pushes or publishes.
+Concoct coordinates one bounded roadmap task through reagent implementation, independent iragent review, correction when needed, and operator-authorized local integration. The coordinator does not push or publish, and instructs its agents not to do so.
+
+## Install v0.1.0
+
+This first release establishes the current usable workflow as a pre-1.0 baseline. Runtime support is limited to Linux with exactly Codex CLI 0.147.0; other Codex versions are rejected, including newer versions. Build with Go 1.27.2 or newer. Interfaces and compatibility may change in subsequent 0.x releases.
+
+Install the tagged version:
+
+```sh
+go install github.com/gopher-launch/concoct/cmd/concoct@v0.1.0
+concoct version
+```
+
+Ensure Go's binary installation directory (`GOBIN`, or `$(go env GOPATH)/bin` when unset) is on `PATH`. The release binary reports `0.1.0`. To install from a local source checkout instead, run `go install ./cmd/concoct` in that checkout.
+
+Both agent roles run with `danger-full-access` and approval prompts disabled. Only run Concoct in a trusted checkout with host access you intend to give the agents. Exact-commit approval gates the coordinator's integration step; instructions against premature integration, pushing and publishing are workflow policy, not a technical restriction on agent commands.
 
 ## First use
 
-Build with Go 1.27.2 or newer on Linux, with Codex CLI 0.147.0 available as `codex` or through `--codex PATH`. Start in a clean Git checkout on a named parent branch. Supply `AGENTS.md`, a bounded `roadmap.md` with ready work and `capabilities.md` describing delivered behavior. Run `concoct run`. Reagent selects one task, creates its branch in this checkout, implements and commits; Concoct automatically asks a separate iragent to assess that exact candidate in the same checkout.
+With Codex CLI 0.147.0 installed and authenticated, make it available as `codex` or through `--codex PATH`. Start in a clean Git checkout on a named parent branch. Supply `AGENTS.md`, a bounded `roadmap.md` with ready work and `capabilities.md` describing delivered behavior. Run `concoct run`. Reagent selects one task, creates its branch in this checkout, implements and commits; Concoct automatically asks a separate iragent to assess that exact candidate in the same checkout.
 
 For a repository with multiple roadmaps, select the authoritative backlog for fresh work with `concoct run --roadmap roadmap.md` or, for example, `concoct run --roadmap deploy/roadmap.md`. Relative paths resolve from the selected repository; absolute paths are accepted. Concoct validates the roadmap before dispatch, records its resolved path with active work, supplies its contents throughout implementation and review, and rejects attempts to switch roadmaps while that work remains active. A `capabilities.md` beside the selected roadmap applies when present; otherwise the repository-root capability document applies. Stable metadata distinguishes identical task IDs selected from different roadmaps. Run summaries and `status` show the recorded roadmap.
 
@@ -53,7 +68,7 @@ go build -o /tmp/concoct ./cmd/concoct
 /tmp/concoct run --approve REVIEWED_COMMIT
 ```
 
-Development builds obtain the Git revision from Go's embedded VCS build metadata and report the first 12 revision characters, for example `0.6.0-dev+5745faded2b5`. A build from a modified checkout adds `.dirty`. If Go cannot provide revision metadata, `concoct version` reports `0.6.0-dev+unknown`; release version strings remain unchanged. Ordinary `go build` and `go install` commands embed the metadata without custom linker flags, provided Go can identify the containing Git checkout.
+Release builds report their source-defined version unchanged: the v0.1.0 tag reports `0.1.0`. When the source version ends in `-dev`, builds append the first 12 characters of Go's embedded Git revision, for example `0.2.0-dev+5745faded2b5`, and add `.dirty` for a modified checkout. Without revision metadata, such a development build reports `0.2.0-dev+unknown`. Ordinary `go build` and `go install` commands embed VCS metadata without custom linker flags when Go can identify the containing Git checkout.
 
 `--repo PATH` selects the checkout and `--root PATH` selects an external Concoct storage root. The root must not resolve to the repository or one of its descendants, including through a symlink; Concoct rejects that configuration before creating state or dispatching an agent. Storage paths preserve the cleaned absolute spelling of the configured root for compatibility with exact paths in retained records; symlink resolution is used only for the containment check. New artifacts use this compact hierarchy (labels are normalized for browsing; the random IDs and JSON metadata carry identity):
 

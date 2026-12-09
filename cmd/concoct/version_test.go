@@ -48,13 +48,13 @@ func TestFormatVersion(t *testing.T) {
 		},
 		{
 			name: "release build",
-			base: "0.6.0",
+			base: "0.1.0",
 			info: &debug.BuildInfo{Settings: []debug.BuildSetting{
 				{Key: "vcs.revision", Value: "819a7b1234567890abcdef"},
 				{Key: "vcs.modified", Value: "true"},
 			}},
 			available: true,
-			want:      "0.6.0",
+			want:      "0.1.0",
 		},
 	}
 

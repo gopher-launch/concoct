@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	baseVersion         = "0.6.0-dev"
+	baseVersion         = "0.1.0"
 	revisionShortLength = 12
 )
 

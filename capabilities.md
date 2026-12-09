@@ -4,14 +4,14 @@ This document describes current delivered behavior, organized by capability. It 
 
 ## Build and operator interface
 
-- The Go 1.27.2 module retains the `github.com/gopher-launch/concoct` identity and license. The CLI builds and reports help and version. Development versions identify the embedded Git revision using a documented 12-character suffix, flag modified checkouts, and report `unknown` when Go's VCS build metadata is unavailable; release strings remain unchanged.
+- The Go 1.27.2 module retains the `github.com/gopher-launch/concoct` identity and license. The CLI builds, reports help and the source-defined release version `0.1.0`, and supports tagged or local-checkout installation with `go install`. Versions ending in `-dev` identify the embedded Git revision using a documented 12-character suffix, flag modified checkouts, and report `unknown` when Go's VCS build metadata is unavailable; release strings remain unchanged.
 - A read-only Markdown parser validates bounded task, feature and epic metadata, references and dependency cycles. It reports ready tasks whose dependencies are delivered, without selecting work itself.
 - Concoct resolves supported reagent and iragent model/effort settings from explicit invocation choices over the provider-recommended model. Default efforts are medium and high respectively. Role settings are retained with active work.
 - Contributor guidance and agent prompts keep the roadmap prospective: a delivered task's behavior is summarized here, its roadmap entry and satisfied dependencies are removed, and newly eligible tasks can be promoted. The original task scope remains in external task evidence for independent review. The parser still accepts older delivered-entry forms for compatibility.
 
 ## Codex execution
 
-- On Linux, the stdio app-server client checks the locally verified Codex 0.147.0 runner, initializes the experimental API, discovers models, starts explicit full-access role sessions and streams turn events and usage.
+- On Linux, the stdio app-server client requires exactly the locally verified Codex 0.147.0 runner, initializes the experimental API, discovers models, starts explicit full-access role sessions with approval prompts disabled, and streams turn events and usage. Other runner versions are rejected. Agent instructions preserve operator-controlled integration and publication as workflow policy, not a technical restriction on full-access commands.
 - Final-answer messages supply structured role results; malformed results do not become verdicts. The outbound schema uses provider-compatible closed objects, required properties and nullable optional values. A rejected invalid schema is identified as a definite startup failure.
 - Interruption, background-terminal list/termination/cleanup and exact owned Linux process inspection support bounded stops.
 
