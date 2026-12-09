@@ -447,6 +447,14 @@ func Status(o Options) (State, error) {
 	if s.Repository != "" && s.Repository != repo {
 		return State{}, fmt.Errorf("state belongs to %s", s.Repository)
 	}
+	if changed, note := reconcileLegacyAssessment(dir, &s); changed || note != "" {
+		if note != "" && s.LastError == "" {
+			s.LastError = note
+		}
+		if err := save(dir, s); err != nil {
+			return s, err
+		}
+	}
 	if s.Phase == "" {
 		return latestCompletion(dir, repo)
 	}
@@ -996,6 +1004,14 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 	if s.MaxAssessments == 0 {
 		s.MaxAssessments = 3
 	}
+	if changed, note := reconcileLegacyAssessment(dir, &s); changed || note != "" {
+		if note != "" && s.LastError == "" {
+			s.LastError = note
+		}
+		if err := save(dir, s); err != nil {
+			return s, err
+		}
+	}
 	if hasLimitIncrease {
 		if err := validateLimitIncreases(s, o); err != nil {
 			return s, err
@@ -1008,7 +1024,7 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 			s.Phase = "awaiting_approval"
 		} else if s.Verdict == "changes_requested" {
 			if s.Assessments == 0 {
-				s.Assessments = 1
+				return halt(dir, s, "invalid_result", fmt.Errorf("reviewed changes-requested record lacks a verified completed assessment"))
 			}
 			s.Phase = "correcting"
 		} else {
@@ -1289,6 +1305,42 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 			return s, nil
 		}
 	}
+}
+
+// reconcileLegacyAssessment repairs only the pre-CON-065 record shape that
+// retained one completed iragent result while leaving Assessments at zero.
+// Missing or conflicting structured bindings are deliberately diagnostic-only:
+// they cannot safely establish consumed review history.
+func reconcileLegacyAssessment(dir string, s *State) (bool, string) {
+	if s.Assessments != 0 || (s.Phase != "reviewed" && s.Phase != "awaiting_approval" && s.Phase != "correcting" && s.Phase != "limit_exhausted") {
+		return false, ""
+	}
+	if s.Phase == "limit_exhausted" && s.LimitPhase != "awaiting_approval" && s.LimitPhase != "correcting" {
+		return false, ""
+	}
+	if s.TaskID == "" || s.Candidate == "" || s.ReviewEvidence == "" || s.LastResult == nil || s.LastRole != dispatch.Iragent {
+		return false, "legacy assessment count not inferred: insufficient structured metadata"
+	}
+	if s.LastResult.TaskID != s.TaskID || s.LastResult.Candidate != s.Candidate || s.LastResult.Evidence != s.ReviewEvidence || s.ReviewEvidence != reviewPath(dir, s.Roadmap, s.TaskID, 1) {
+		return false, "legacy assessment count not inferred: conflicting structured metadata"
+	}
+	if s.Verdict != s.LastResult.Disposition || (s.Verdict != "approved" && s.Verdict != "changes_requested") {
+		return false, "legacy assessment count not inferred: conflicting structured metadata"
+	}
+	if s.Verdict == "approved" && (s.Phase != "reviewed" && s.Phase != "awaiting_approval" && !(s.Phase == "limit_exhausted" && s.LimitPhase == "awaiting_approval")) {
+		return false, "legacy assessment count not inferred: approval boundary is incomplete"
+	}
+	if s.Verdict == "changes_requested" && (s.Phase != "reviewed" && s.Phase != "correcting" && !(s.Phase == "limit_exhausted" && s.LimitPhase == "correcting")) {
+		return false, "legacy assessment count not inferred: correction boundary is incomplete"
+	}
+	if s.Verdict == "approved" && (s.ApprovedCommit == "" || s.ApprovedCommit != s.Candidate) {
+		return false, "legacy assessment count not inferred: approved candidate binding is incomplete"
+	}
+	if err := verifyEvidence(s.Repository, s.ReviewEvidence); err != nil {
+		return false, "legacy assessment count not inferred: review evidence is unavailable or unsafe"
+	}
+	s.Assessments = 1
+	return true, ""
 }
 
 func recordRecoveryProcesses(inFlight *InFlight, identities []stop.Identity) {

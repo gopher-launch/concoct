@@ -21,28 +21,6 @@ Concoct coordinates one task through reagent implementation, independent iragent
 - `capabilities.md` describes current behavior and practical limits, organized by capability. It does not accumulate completed-task acceptance criteria, obsolete mechanisms or a chronological delivery log. Source remains the authority for implemented behavior.
 - Keep trial output, investigations, diagnostics and review records outside the project. Use focused deterministic checks for these follow-ups; another billable live trial is not required solely for presentation or bookkeeping changes.
 
-## CON-070 — Retain completed assessment counts when continuing earlier records
-
-- Kind: task
-- Status: ready
-- Priority: medium
-- Parent: none
-- Depends on: none
-
-**Objective:** Correct the observed undercount when continuing a coordinator record created before the current assessment bookkeeping.
-
-**Context:** CURU-001 reported `Independent assessments: 0/3` despite completed independent approval after crossing the CON-064 to CON-065 upgrade. A fresh CURU-014 run correctly reported `2/3`.
-
-**Acceptance criteria:**
-
-- Establish how the affected coordinator record represents its completed approval and why the count is omitted. Use retained structured coordinator/result metadata; record the diagnosis externally.
-- Preserve a recorded completed independent assessment when loading or continuing an affected record. Count completed approved and changes-requested assessments once each; an incomplete assessment does not count as completed.
-- Use the corrected count consistently in summaries, status, persisted continuation state and assessment-limit enforcement. Reopening the record must neither reset nor increment completed consumption.
-- Keep current-record counting correct, including the fresh two-assessment correction cycle. Preserve the configured limit and all other consumed execution allowances.
-- Keep any compatibility handling bounded to the affected coordinator record shape. Conflicting or insufficient structured metadata must not be converted into invented review history or guessed consumption; explain the limitation clearly.
-
-**Verification:** Add a representative pre-count approval record showing `1/3`, a fresh requested-changes/approval record showing `2/3`, and repeated-load/continuation checks with no duplicate counting. Verify limit enforcement and incomplete/conflicting metadata. Use fixtures; do not restart or modify the original live trial.
-
 ## CON-073 — Provide a skill for the established Concoct operator workflow
 
 - Kind: task

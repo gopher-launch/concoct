@@ -773,6 +773,112 @@ func TestReviewRequiresExplicitExactIdentity(t *testing.T) {
 	}
 }
 
+func legacyAssessmentState(t *testing.T, repo, root, verdict string) (string, State) {
+	t.Helper()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roadmap := filepath.Join(repo, "roadmap.md")
+	evidence := reviewPath(dir, roadmap, "APP-002", 1)
+	writeEvidence(evidence)
+	s := State{
+		Repository: repo, Roadmap: roadmap, TaskID: "APP-002", Candidate: "candidate",
+		Phase: "awaiting_approval", ReviewEvidence: evidence, Verdict: verdict,
+		ApprovedCommit: "candidate", LastRole: dispatch.Iragent,
+		LastResult: &codexapp.RoleResult{Disposition: verdict, TaskID: "APP-002", Candidate: "candidate", Evidence: evidence},
+		Attempts:   2, MaxAttempts: 12, MaxAssessments: 3,
+	}
+	if verdict == "changes_requested" {
+		s.Phase = "correcting"
+		s.ApprovedCommit = ""
+	}
+	if err := save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	return dir, s
+}
+
+func TestLegacyApprovedAssessmentIsCountedOnceAcrossStatusLoads(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, _ := legacyAssessmentState(t, repo, root, "approved")
+	state, err := Status(Options{Repository: repo, Root: root})
+	if err != nil || state.Assessments != 1 || state.MaxAssessments != 3 || state.Phase != "awaiting_approval" {
+		t.Fatalf("legacy approval reconciliation: %+v %v", state, err)
+	}
+	stored, err := read(dir)
+	if err != nil || stored.Assessments != 1 {
+		t.Fatalf("reconciled state was not persisted: %+v %v", stored, err)
+	}
+	state, err = Status(Options{Repository: repo, Root: root})
+	if err != nil || state.Assessments != 1 {
+		t.Fatalf("repeated status duplicated assessment: %+v %v", state, err)
+	}
+}
+
+func TestLegacyReviewedApprovalIsCountedBeforeContinuation(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, state := legacyAssessmentState(t, repo, root, "approved")
+	state.Phase = "reviewed"
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) {
+		t.Fatal("legacy reviewed approval dispatched an agent")
+		return nil, nil
+	})
+	if err != nil || state.Assessments != 1 || state.Phase != "awaiting_approval" {
+		t.Fatalf("legacy reviewed approval continuation: %+v %v", state, err)
+	}
+}
+
+func TestLegacyCorrectionAssessmentCountsBeforeLimitEnforcement(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, state := legacyAssessmentState(t, repo, root, "changes_requested")
+	state.MaxAssessments = 1
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) {
+		t.Fatal("limit enforcement dispatched an agent")
+		return nil, nil
+	})
+	if err != nil || state.Assessments != 1 || state.Phase != "limit_exhausted" || state.LimitPhase != "correcting" {
+		t.Fatalf("legacy correction limit handling: %+v %v", state, err)
+	}
+}
+
+func TestLegacyAssessmentConflictingMetadataIsNotCounted(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, state := legacyAssessmentState(t, repo, root, "approved")
+	state.LastResult.Candidate = "different"
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(Options{Repository: repo, Root: root})
+	if err != nil || status.Assessments != 0 || !strings.Contains(status.LastError, "conflicting structured metadata") {
+		t.Fatalf("conflicting legacy metadata was guessed: %+v %v", status, err)
+	}
+}
+
+func TestLegacyAssessmentIncompleteMetadataIsNotCounted(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, state := legacyAssessmentState(t, repo, root, "approved")
+	state.LastResult = nil
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	status, err := Status(Options{Repository: repo, Root: root})
+	if err != nil || status.Assessments != 0 || !strings.Contains(status.LastError, "insufficient structured metadata") {
+		t.Fatalf("incomplete legacy metadata was guessed: %+v %v", status, err)
+	}
+}
+
 func TestInterruptedDispatchDoesNotReplay(t *testing.T) {
 	for _, crashRole := range []string{"reagent", "iragent"} {
 		t.Run(crashRole, func(t *testing.T) {
