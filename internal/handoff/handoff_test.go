@@ -29,6 +29,7 @@ type fakeRunner struct {
 	models                     []codexapp.Model
 	evidenceDir                string
 	skipTaskEvidence           bool
+	skipCorrectionEvidence     bool
 	skipReviewEvidence         bool
 	reportEvidence             bool
 	evidenceOverride           string
@@ -85,7 +86,10 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 			body, _ := json.Marshal(fields)
 			result = string(body)
 		}
-		if f.evidenceDir != "" && !f.skipTaskEvidence {
+		if f.evidenceDir != "" && f.skipCorrectionEvidence && f.turns >= 3 {
+			_ = os.Remove(taskEvidencePath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002"))
+		}
+		if f.evidenceDir != "" && !f.skipTaskEvidence && !(f.skipCorrectionEvidence && f.turns >= 3) {
 			evidence := taskEvidencePath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002")
 			writeEvidence(evidence)
 			if f.reportEvidence {
@@ -654,6 +658,34 @@ func TestMissingAgentEvidenceStopsHandoff(t *testing.T) {
 				t.Fatalf("evidence handoff: %+v %v turns=%d", s, err, fake.turns)
 			}
 		})
+	}
+}
+
+func TestMissingCorrectionTaskEvidenceRetainsRecoveryContextAfterReload(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeRunner{
+		repo:                   repo,
+		evidenceDir:            dir,
+		models:                 model(),
+		skipCorrectionEvidence: true,
+		output: []string{
+			result("ready_for_review", "Initial", "APP-002", "CANDIDATE"),
+			result("changes_requested", "Needs correction", "APP-002", "CANDIDATE"),
+			result("ready_for_review", "Corrected", "APP-002", "CANDIDATE"),
+		},
+	}
+	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err == nil || state.Phase != "invalid_result" || state.PendingStep != "correcting" || state.RejectedStep != "correcting" || state.RejectedPriorCandidate == "" || state.Candidate == state.RejectedPriorCandidate || state.LastResult == nil || state.LastResult.Candidate != state.Candidate || !strings.Contains(state.LastError, "task evidence") {
+		t.Fatalf("correction evidence context was not retained: %+v %v", state, err)
+	}
+	reloaded, err := Status(Options{Repository: repo, Root: root})
+	if err != nil || reloaded.Phase != "invalid_result" || reloaded.PendingStep != "correcting" || reloaded.RejectedStep != "correcting" || reloaded.RejectedPriorCandidate != state.RejectedPriorCandidate || reloaded.Candidate != state.Candidate {
+		t.Fatalf("reloaded correction evidence context changed: %+v %v", reloaded, err)
 	}
 }
 

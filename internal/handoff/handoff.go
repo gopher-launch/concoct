@@ -1819,6 +1819,7 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 				return halt(dir, s, "invalid_result", fmt.Errorf("correction requires same task and a distinct candidate"))
 			}
 			priorBranch := s.Branch
+			priorCandidate := s.Candidate
 			s.TaskID = result.TaskID
 			s.Candidate = result.Candidate
 			if step == "engineering" {
@@ -1831,6 +1832,11 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 			}
 			evidence := taskEvidencePath(dir, s.Roadmap, s.TaskID)
 			if err := verifyEvidence(s.Repository, evidence); err != nil {
+				s.PendingStep = step
+				s.RejectedStep = step
+				if step == "correcting" {
+					s.RejectedPriorCandidate = priorCandidate
+				}
 				return halt(dir, s, "invalid_result", fmt.Errorf("task evidence: %w", err))
 			}
 			if step == "engineering" && s.ProjectDirectory != "" {
