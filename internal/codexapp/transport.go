@@ -351,7 +351,8 @@ func (c *Client) onNotification(msg envelope) {
 }
 
 // RoleResult is the minimal structured result; detailed disposition policy
-// belongs to the later controller.
+// belongs to the later controller. Evidence is retained for decoding legacy
+// results, but new providers do not receive it as a routing field.
 type RoleResult struct {
 	Disposition string        `json:"disposition"`
 	Summary     string        `json:"summary"`
@@ -372,9 +373,8 @@ var RoleResultSchema = json.RawMessage(`{
     "task_id":{"type":["string","null"]},
     "candidate":{"type":["string","null"]},
     "findings":{"type":["array","null"],"items":{"type":"string"}},
-    "evidence":{"type":["string","null"]},
     "question":{"type":["object","null"],"properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}
-  },"required":["disposition","summary","task_id","candidate","findings","evidence","question"],"additionalProperties":false
+  },"required":["disposition","summary","task_id","candidate","findings","question"],"additionalProperties":false
 }`)
 
 type RoleQuestion struct {

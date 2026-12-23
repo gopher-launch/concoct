@@ -657,7 +657,7 @@ func TestMissingAgentEvidenceStopsHandoff(t *testing.T) {
 	}
 }
 
-func TestTaskEvidenceMustMatchSelectedRoadmapNamespace(t *testing.T) {
+func TestLegacyWrongEvidenceValueDoesNotOverrideCoordinatorPath(t *testing.T) {
 	repo := testRepo(t)
 	root := t.TempDir()
 	dir, err := storage(repo, root)
@@ -667,12 +667,13 @@ func TestTaskEvidenceMustMatchSelectedRoadmapNamespace(t *testing.T) {
 	wrong := filepath.Join(dir, "evidence", "APP-002", "task.md")
 	fake := &fakeRunner{
 		repo: repo, evidenceDir: dir, models: model(),
-		output: []string{resultWithEvidence("ready_for_review", "Ready", "APP-002", "CANDIDATE", wrong)},
+		reportEvidence:   true,
+		evidenceOverride: wrong,
+		output:           []string{result("ready_for_review", "Ready", "APP-002", "CANDIDATE"), result("approved", "Approved", "APP-002", "CANDIDATE")},
 	}
 	s, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	want := taskEvidencePath(dir, filepath.Join(repo, "roadmap.md"), "APP-002")
-	if err == nil || !strings.Contains(err.Error(), "task evidence must be the selected roadmap task file "+want) || s.Phase != "invalid_result" || fake.turns != 1 || s.Evidence != "" {
-		t.Fatalf("wrong roadmap evidence accepted: %+v %v", s, err)
+	if err != nil || s.Phase != "awaiting_approval" || fake.turns != 2 || s.SubmittedEvidence != wrong {
+		t.Fatalf("wrong legacy evidence value affected handoff: %+v %v", s, err)
 	}
 }
 
@@ -687,14 +688,8 @@ func TestRecoverEvidenceMismatchAssociatesSelectionWithoutNewInvocation(t *testi
 	writeEvidence(wrong)
 	fake := &fakeRunner{repo: repo, evidenceDir: dir, reportEvidence: true, evidenceOverride: wrong, models: model(), output: []string{result("ready_for_review", "Ready", "APP-002", "CANDIDATE"), result("approved", "Approved", "APP-002", "CANDIDATE")}}
 	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err == nil || state.Phase != "invalid_result" || state.Attempts != 1 || state.RejectedEvidencePath == "" {
-		t.Fatalf("expected rejected selection: %+v %v", state, err)
-	}
-	fake.evidenceOverride = ""
-	fake.reviewEvidenceOverride = ""
-	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 2 || state.Assessments != 1 || state.TaskDirectory == "" || state.Evidence == "" || strings.Contains(state.Evidence, "/selections/") {
-		t.Fatalf("evidence mismatch continuation: %+v %v", state, err)
+	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 2 || state.Assessments != 1 || state.TaskDirectory == "" || state.SubmittedEvidence != wrong {
+		t.Fatalf("legacy selection evidence value affected handoff: %+v %v", state, err)
 	}
 }
 
@@ -709,16 +704,8 @@ func TestRecoverReviewEvidenceMismatchCountsAssessmentOnce(t *testing.T) {
 	writeEvidence(wrong)
 	fake := &fakeRunner{repo: repo, evidenceDir: dir, reportEvidence: true, evidenceOverride: "", reviewEvidenceOverride: wrong, models: model(), output: []string{result("ready_for_review", "Ready", "APP-002", "CANDIDATE"), result("approved", "Approved", "APP-002", "CANDIDATE")}}
 	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err == nil || state.Phase != "invalid_result" || state.Attempts != 2 || state.Assessments != 0 {
-		t.Fatalf("expected rejected review: %+v %v", state, err)
-	}
-	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 2 || state.Assessments != 1 || state.ReviewEvidence == "" {
-		t.Fatalf("review mismatch continuation: %+v %v", state, err)
-	}
-	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err != nil || state.Attempts != 2 || state.Assessments != 1 {
-		t.Fatalf("repeated continuation changed counts: %+v %v", state, err)
+	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 2 || state.Assessments != 1 || state.SubmittedEvidence != wrong {
+		t.Fatalf("legacy review evidence value affected handoff: %+v %v", state, err)
 	}
 }
 
@@ -741,14 +728,8 @@ func TestRecoverCorrectionEvidenceMismatchClearsPriorReviewWithoutNewConsumption
 		},
 	}
 	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err == nil || state.Phase != "invalid_result" || state.RejectedStep != "correcting" || state.RejectedPriorCandidate == "" || state.Attempts != 3 || state.Assessments != 1 {
-		t.Fatalf("expected rejected correction: %+v %v", state, err)
-	}
-	prior := state.RejectedPriorCandidate
-	fake.correctionEvidenceOverride = ""
-	state, err = Run(context.Background(), Options{Repository: repo, Root: root, Recover: true}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err != nil || state.Phase != "awaiting_approval" || state.Candidate == prior || state.Attempts != 4 || state.Assessments != 2 || state.ReviewEvidence == "" || !strings.HasSuffix(state.ReviewEvidence, "review-02.md") || state.RejectedPriorCandidate != "" {
-		t.Fatalf("correction continuation did not clear stale review state or preserve consumption: %+v %v", state, err)
+	if err != nil || state.Phase != "awaiting_approval" || state.Attempts != 4 || state.Assessments != 2 || state.SubmittedEvidence != wrong || !strings.HasSuffix(state.ReviewEvidence, "review-02.md") {
+		t.Fatalf("legacy correction evidence value affected handoff: %+v %v", state, err)
 	}
 }
 

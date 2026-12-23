@@ -161,7 +161,10 @@ func TestOutboundRoleResultSchemaCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := schema["properties"].(map[string]any)
-	for _, name := range []string{"task_id", "candidate", "findings", "evidence", "question"} {
+	if _, ok := root["evidence"]; ok {
+		t.Fatal("new provider schema still requires agent-authored evidence path")
+	}
+	for _, name := range []string{"task_id", "candidate", "findings", "question"} {
 		if !hasType(root[name].(map[string]any), "null") {
 			t.Fatalf("%s must be nullable", name)
 		}
@@ -178,14 +181,14 @@ func TestSchemaProducedRoleResults(t *testing.T) {
 		name, value, disposition string
 		question                 bool
 	}{
-		{"no work", `{"disposition":"no_suitable_work","summary":"nothing ready","task_id":null,"candidate":null,"findings":null,"evidence":null,"question":null}`, "no_suitable_work", false},
-		{"preference rejected", `{"disposition":"task_preference_rejected","summary":"suggested task is planned","task_id":null,"candidate":null,"findings":null,"evidence":null,"question":null}`, "task_preference_rejected", false},
-		{"engineering", `{"disposition":"engineering","summary":"work in progress","task_id":"APP-002","candidate":null,"findings":null,"evidence":null,"question":null}`, "engineering", false},
-		{"ready", `{"disposition":"ready_for_review","summary":"ready","task_id":"APP-002","candidate":null,"findings":null,"evidence":null,"question":null}`, "ready_for_review", false},
-		{"approved", `{"disposition":"approved","summary":"checked","task_id":"APP-002","candidate":"abc123","findings":null,"evidence":null,"question":null}`, "approved", false},
-		{"changes", `{"disposition":"changes_requested","summary":"fix it","task_id":"APP-002","candidate":"abc123","findings":["Correct feature.go"],"evidence":null,"question":null}`, "changes_requested", false},
-		{"question", `{"disposition":"decision_required","summary":"input needed","task_id":"APP-002","candidate":null,"findings":null,"evidence":null,"question":{"text":"Choose behavior A or B"}}`, "decision_required", true},
-		{"question without options", `{"disposition":"decision_required","summary":"input needed","task_id":null,"candidate":null,"findings":null,"evidence":null,"question":{"text":"Provide the missing evidence"}}`, "decision_required", true},
+		{"no work", `{"disposition":"no_suitable_work","summary":"nothing ready","task_id":null,"candidate":null,"findings":null,"question":null}`, "no_suitable_work", false},
+		{"preference rejected", `{"disposition":"task_preference_rejected","summary":"suggested task is planned","task_id":null,"candidate":null,"findings":null,"question":null}`, "task_preference_rejected", false},
+		{"engineering", `{"disposition":"engineering","summary":"work in progress","task_id":"APP-002","candidate":null,"findings":null,"question":null}`, "engineering", false},
+		{"ready", `{"disposition":"ready_for_review","summary":"ready","task_id":"APP-002","candidate":null,"findings":null,"question":null}`, "ready_for_review", false},
+		{"approved", `{"disposition":"approved","summary":"checked","task_id":"APP-002","candidate":"abc123","findings":null,"question":null}`, "approved", false},
+		{"changes", `{"disposition":"changes_requested","summary":"fix it","task_id":"APP-002","candidate":"abc123","findings":["Correct feature.go"],"question":null}`, "changes_requested", false},
+		{"question", `{"disposition":"decision_required","summary":"input needed","task_id":"APP-002","candidate":null,"findings":null,"question":{"text":"Choose behavior A or B"}}`, "decision_required", true},
+		{"question without options", `{"disposition":"decision_required","summary":"input needed","task_id":null,"candidate":null,"findings":null,"question":{"text":"Provide the missing evidence"}}`, "decision_required", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var value any
@@ -204,5 +207,10 @@ func TestSchemaProducedRoleResults(t *testing.T) {
 			}
 
 		})
+	}
+	legacy := `{"disposition":"approved","summary":"legacy","task_id":"APP-002","candidate":"abc123","findings":null,"evidence":"/wrong/path/review.md","question":null}`
+	parsed, err := ParseRoleResult(legacy)
+	if err != nil || parsed.Evidence != "/wrong/path/review.md" {
+		t.Fatalf("legacy evidence field no longer decodes: %+v %v", parsed, err)
 	}
 }

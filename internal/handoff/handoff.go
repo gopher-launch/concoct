@@ -76,6 +76,7 @@ type State struct {
 	RejectedEvidencePath   string                                  `json:"rejected_evidence_path,omitempty"`
 	RejectedStep           string                                  `json:"rejected_step,omitempty"`
 	RejectedPriorCandidate string                                  `json:"rejected_prior_candidate,omitempty"`
+	SubmittedEvidence      string                                  `json:"submitted_evidence,omitempty"`
 	Diagnostics            string                                  `json:"diagnostics,omitempty"`
 	CompletionRecord       string                                  `json:"completion_record,omitempty"`
 	CompletedAt            time.Time                               `json:"completed_at,omitempty"`
@@ -1774,6 +1775,9 @@ func turn(ctx context.Context, runner Runner, dir string, s State, role dispatch
 func routeResult(dir string, s State, role dispatch.Role, step string, result codexapp.RoleResult) (State, error) {
 	s.LastResult = &result
 	s.LastRole = role
+	if result.Evidence != "" {
+		s.SubmittedEvidence = result.Evidence
+	}
 	s.Summary = result.Summary
 	s.LastError = ""
 	if result.Disposition == "decision_required" || result.Disposition == "blocker" {
@@ -1815,7 +1819,6 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 				return halt(dir, s, "invalid_result", fmt.Errorf("correction requires same task and a distinct candidate"))
 			}
 			priorBranch := s.Branch
-			priorCandidate := s.Candidate
 			s.TaskID = result.TaskID
 			s.Candidate = result.Candidate
 			if step == "engineering" {
@@ -1827,13 +1830,6 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 				return halt(dir, s, "source_changed", err)
 			}
 			evidence := taskEvidencePath(dir, s.Roadmap, s.TaskID)
-			if result.Evidence != "" && result.Evidence != evidence {
-				s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep = result.Evidence, evidence, step
-				if step == "correcting" {
-					s.RejectedPriorCandidate = priorCandidate
-				}
-				return halt(dir, s, "invalid_result", evidenceMismatchError(result.Evidence, evidence))
-			}
 			if err := verifyEvidence(s.Repository, evidence); err != nil {
 				return halt(dir, s, "invalid_result", fmt.Errorf("task evidence: %w", err))
 			}
@@ -1861,10 +1857,6 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 			return halt(dir, s, "invalid_result", fmt.Errorf("unexpected iragent disposition %q", result.Disposition))
 		}
 		reviewEvidence := reviewPath(dir, s.Roadmap, s.TaskID, s.Assessments+1)
-		if result.Evidence != "" && result.Evidence != reviewEvidence {
-			s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep = result.Evidence, reviewEvidence, step
-			return halt(dir, s, "invalid_result", evidenceMismatchError(result.Evidence, reviewEvidence))
-		}
 		if err := verifyCandidate(s); err != nil {
 			return halt(dir, s, "source_changed", err)
 		}

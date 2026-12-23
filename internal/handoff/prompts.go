@@ -32,7 +32,6 @@ func promptForStep(s State, root, step string) (string, error) {
 		context = fmt.Sprintf("Selected roadmap: %s\nApplicable capabilities: %s\n", s.Roadmap, s.Capabilities)
 	}
 	context += "Authoritative selected roadmap contents follow between markers.\n<selected-roadmap>\n" + string(roadmapMarkdown) + "\n</selected-roadmap>\n"
-	context += "Evidence binding rule: copy the exact supplied absolute evidence path literally into the structured evidence field, with no Markdown link, label or surrounding prose.\n"
 	var prompt string
 	switch step {
 	case "engineering":
@@ -92,7 +91,7 @@ func ReagentPrompt(s State, root, roadmapContext string) string {
 	preference := ""
 	if s.PreferredTask != "" {
 		preference = fmt.Sprintf(`
-The operator suggests task %q for this selection invocation. Treat this only as an advisory preference. Inspect the current selected roadmap and all applicable repository guidance before deciding; the suggestion does not override dependencies, readiness, scope or any other selection requirement, and eligibility remains your judgment. If the suggested task is eligible and suitable, select it and continue implementation in this same turn through the ordinary workflow without asking for confirmation. If you reject it, do not select or implement another task: return disposition task_preference_rejected with a concrete explanation in summary, and set task_id, candidate, findings, evidence and question to null.
+The operator suggests task %q for this selection invocation. Treat this only as an advisory preference. Inspect the current selected roadmap and all applicable repository guidance before deciding; the suggestion does not override dependencies, readiness, scope or any other selection requirement, and eligibility remains your judgment. If the suggested task is eligible and suitable, select it and continue implementation in this same turn through the ordinary workflow without asking for confirmation. If you reject it, do not select or implement another task: return disposition task_preference_rejected with a concrete explanation in summary, and set task_id, candidate, findings and question to null.
 `, s.PreferredTask)
 	}
 	return fmt.Sprintf(`Act as reagent for one bounded roadmap task in %s. Follow applicable repository and directory-specific instructions, read relevant design sections and current source, and use the selected roadmap and capability document identified below. Treat the supplied selected-roadmap contents as the authoritative backlog for task selection; do not select from another roadmap. For new work, inspect repository identity, branch, commit and status. Require a clean parent at %s (%s), then select one ready task whose dependencies are delivered. Create and switch to its task branch in this checkout. If continuing, inspect the existing branch and evidence; do not create another branch. Work only on that task.
@@ -103,7 +102,7 @@ The operator suggests task %q for this selection invocation. Treat this only as 
 
 Keep a concise active task checkpoint outside the product repository at %s. Use this exact pre-selection path; Concoct associates it with the selected task after accepting the result. Before editing, retain the selected task's original scope and acceptance criteria there so review can assess them after the roadmap entry is removed. Record the selected roadmap, repository, branch, base commit, decisions, checks, candidate commit and next action. Use ordinary tools. Implement, validate and self-review (at most three passes per candidate). Reconcile the selected roadmap and the applicable capability document identified above for the intended post-integration state: summarize delivered behavior in that capability document when one applies, remove the completed task from the selected roadmap, remove its satisfied dependency references, and promote newly eligible tasks when appropriate. Do not edit another roadmap in its place. Preserve unfinished task IDs and scope. Commit the finished candidate and leave its branch clean. Do not use historical task archives or the old Concoct workflow. Do not merge, push, publish or start another task. Stream concise prose as you work.
 
-Return one structured result. For readiness use disposition ready_for_review, the selected task_id, exact candidate commit and a brief summary. For no suitable task use no_suitable_work with a concrete summary. For a genuine blocker use decision_required with an explicit question. Set evidence to the task.md path. Null unused fields. The result is routing data; maintain engineering detail in task.md.
+Return one structured result. For readiness use disposition ready_for_review, the selected task_id, exact candidate commit and a brief summary. For no suitable task use no_suitable_work with a concrete summary. For a genuine blocker use decision_required with an explicit question. The coordinator binds the task evidence file from workflow state; do not repeat its pathname in the structured result. Null unused fields. The result is routing data; maintain engineering detail in task.md.
 `, s.Repository, s.Parent, s.Base, preference, roadmapContext, taskEvidencePath(root, s.Roadmap, ""))
 }
 
@@ -113,7 +112,7 @@ func IragentPrompt(s State, root, roadmapContext string) string {
 
 %s
 
-Write your assessment outside the product repository to %s. Include task ID, exact candidate commit, verdict, findings, checks and remaining risks. Stream concise progress. Return one structured result with task_id %s, candidate %s, disposition approved or changes_requested, a brief summary, findings and evidence path. If a genuine missing decision blocks review, return decision_required with an explicit question. Null unused fields. Do not integrate, push or publish.
+Write your assessment outside the product repository to %s. Include task ID, exact candidate commit, verdict, findings, checks and remaining risks. Stream concise progress. Return one structured result with task_id %s, candidate %s, disposition approved or changes_requested, a brief summary and findings. The coordinator binds the numbered review file from workflow state; do not repeat its pathname in the structured result. If a genuine missing decision blocks review, return decision_required with an explicit question. Null unused fields. Do not integrate, push or publish.
 `, s.TaskID, s.Roadmap, s.Candidate, s.Branch, s.Repository, s.Evidence, s.Base, roadmapContext, reviewEvidence, s.TaskID, s.Candidate)
 }
 
@@ -126,7 +125,7 @@ Review summary: %s
 Findings:
 %s
 
-Update the external task evidence, affected checks and documentation. Self-review at most three passes for this candidate cycle. Commit a distinct corrected candidate on the same clean task branch. Return ready_for_review with task_id %s, exact new candidate commit, evidence path and summary. For a genuine missing decision, return decision_required with a concise question. Do not merge, push, publish or start another task.
+Update the external task evidence, affected checks and documentation. Self-review at most three passes for this candidate cycle. Commit a distinct corrected candidate on the same clean task branch. Return ready_for_review with task_id %s, exact new candidate commit and summary. The coordinator binds the task evidence file from workflow state; do not repeat its pathname in the structured result. For a genuine missing decision, return decision_required with a concise question. Do not merge, push, publish or start another task.
 `, s.TaskID, s.Roadmap, s.Repository, s.Branch, s.Base, s.Candidate, s.Evidence, s.ReviewEvidence, roadmapContext, s.ReviewSummary, strings.Join(s.Findings, "\n"), s.TaskID)
 }
 
@@ -135,7 +134,7 @@ func IntegrationPrompt(s State, roadmapContext string) string {
 
 %s
 
-Perform local fast-forward integration of that exact commit onto %s using an expected-old-ref guard, then switch to the parent checkout and verify it is clean at the approved commit. Record the action in external task evidence. Do not push or publish. Return integrated with task_id %s, candidate %s, evidence path and a clear summary only after completing those checks. If a genuine missing operator decision blocks safe progress, return decision_required with a concise question. Concoct will report your result without performing its own Git transaction.
+Perform local fast-forward integration of that exact commit onto %s using an expected-old-ref guard, then switch to the parent checkout and verify it is clean at the approved commit. Record the action in external task evidence. Do not push or publish. Return integrated with task_id %s, candidate %s and a clear summary only after completing those checks. The coordinator binds task and review evidence from workflow state; do not repeat an evidence pathname in the structured result. If a genuine missing operator decision blocks safe progress, return decision_required with a concise question. Concoct will report your result without performing its own Git transaction.
 `, s.TaskID, s.Roadmap, s.AuthorizedCommit, s.ReviewEvidence, s.Evidence, s.ReviewEvidence, s.Repository, s.Branch, s.Parent, s.Base, roadmapContext, s.Parent, s.TaskID, s.AuthorizedCommit)
 }
 
@@ -156,6 +155,6 @@ func RecoveryIntegrationPrompt(s State, roadmapContext string) (string, error) {
 	default:
 		return "", fmt.Errorf("integration recovery lacks a reconciled parent classification")
 	}
-	return intro + "\n" + action + fmt.Sprintf(` Record the verified action in external task evidence. Do not push or publish. Return integrated with task_id %s, candidate %s, evidence path and a clear summary only after completing the applicable checks. If a genuine missing operator decision blocks safe progress, return decision_required with a concise question. Concoct will report your result without performing its own Git transaction.
+	return intro + "\n" + action + fmt.Sprintf(` Record the verified action in external task evidence. Do not push or publish. Return integrated with task_id %s, candidate %s and a clear summary only after completing the applicable checks. The coordinator binds task and review evidence from workflow state; do not repeat an evidence pathname in the structured result. If a genuine missing operator decision blocks safe progress, return decision_required with a concise question. Concoct will report your result without performing its own Git transaction.
 `, s.TaskID, s.AuthorizedCommit), nil
 }

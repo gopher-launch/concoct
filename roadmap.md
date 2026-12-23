@@ -1,7 +1,7 @@
 ---
 version: 1
 project: concoct
-updated: 2026-12-08
+updated: 2026-12-23
 ---
 
 # Concoct implementation roadmap
@@ -41,37 +41,13 @@ Concoct coordinates one task through reagent implementation, independent iragent
 
 **Verification:** Check packaging/discovery and every command example against the implemented CLI and current documentation. Walk the instructions against the demonstrated nominal and correction workflows. Do not add speculative recovery commands or revive the retired skill's obsolete controller requirements.
 
-## CON-081 — Bind handoff evidence to coordinator-owned paths
+## CON-082 — Repair missing task checkpoints without repeating implementation
 
 - Kind: task
 - Status: ready
 - Priority: high
 - Parent: none
 - Depends on: none
-
-**Objective:** Let a valid completed handoff advance when its required evidence exists, without making the operator recover from an agent's incorrect repetition of a pathname.
-
-**Context:** On the v0.1.0 release, CDP-013 produced a clean corrected candidate and a readable checkpoint at the required external location, but returned an evidence path under the source checkout. The handoff stopped until explicit recovery substituted the known correct path. Current prompts already require literal copying. CON-080 delivered that narrow recovery mechanism; this task deliberately replaces the model-authored path-echo requirement while retaining authoritative file-location and candidate checks.
-
-**Acceptance criteria:**
-
-- Derive the required task or numbered review evidence path from coordinator state and the current workflow step. New role-result schemas and prompts do not require an agent to repeat that path in its structured result. Agents still receive an explicit location for writing their evidence.
-- Before accepting a completed handoff, verify the required external readable regular file and all applicable task, branch, base, exact-candidate, review-number and authorization bindings. A clean commit alone is insufficient. Do not search for substitute files or extract a pathname from agent prose or Markdown.
-- Continue reading legacy results containing `evidence`. A missing/null value or incorrect legacy pathname string alone does not stop a newly completed handoff when the coordinator-bound file and every other binding validate. Retain the submitted value for diagnostics without using it to select the file. When the bound file is absent or unsafe, retain the result and report the actual evidence failure rather than claiming that changing a returned string would be sufficient.
-- Preserve explicit continuation of already-stopped CON-080 records. Revalidate the saved result and current bindings before accepting it; do not automatically replay old stopped work merely because the executable was upgraded. A valid continuation consumes no replacement implementation turn or duplicate assessment.
-- Record enough durable rejection context to distinguish a completed result with unavailable task evidence from malformed results, changed source, ambiguous identity, and incomplete execution. Preserve the completed result, role, workflow step, original and corrected candidate identities where applicable, and existing consumption for bounded follow-up recovery.
-- Apply the change consistently to initial implementation, correction, independent review and authorized integration. A corrected candidate enters review with the previous verdict cleared. A review is counted once only after its bound file validates; numbered review files remain distinct. Integration retains exact-commit operator authorization.
-- Reconcile README, capability descriptions, design guidance and diagnostic output with coordinator-owned paths. Preserve external-root containment checks, supported custom-root spelling and existing execution limits.
-
-**Verification:** Use deterministic fixtures for the CDP-013 correction shape, an initial ready result, and independent-review results. Exercise absent/null legacy path values, wrong directories, corrupted identifiers and Markdown-wrapped values with the correct file present; missing, unreadable, non-regular and repository-contained bound files; changed or ambiguous task/candidate bindings; stale-review clearing; repeated continuation; and exact-once consumption. Verify new provider schema compatibility and an integration result using the revised schema. Fixtures must distinguish the path supplied in the actual prompt, the file the simulated agent writes, and the value it returns rather than obtaining all three from the coordinator's path helper. No billable live Codex run is required.
-
-## CON-082 — Repair missing task checkpoints without repeating implementation
-
-- Kind: task
-- Status: planned
-- Priority: high
-- Parent: none
-- Depends on: CON-081
 
 **Objective:** Recover a completed implementation or correction whose task checkpoint is missing, while preserving the committed work and requiring ordinary independent review afterward.
 
@@ -92,10 +68,10 @@ Concoct coordinates one task through reagent implementation, independent iragent
 ## CON-083 — Keep evidence paths stable throughout a task run
 
 - Kind: task
-- Status: planned
+- Status: ready
 - Priority: medium
 - Parent: none
-- Depends on: CON-081
+- Depends on: none
 
 **Objective:** Give agents one durable evidence location from initial selection through completion, so returning to the same task does not require reconciling obsolete paths.
 
