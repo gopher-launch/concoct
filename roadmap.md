@@ -41,30 +41,6 @@ Concoct coordinates one task through reagent implementation, independent iragent
 
 **Verification:** Check packaging/discovery and every command example against the implemented CLI and current documentation. Walk the instructions against the demonstrated nominal and correction workflows. Do not add speculative recovery commands or revive the retired skill's obsolete controller requirements.
 
-## CON-082 — Repair missing task checkpoints without repeating implementation
-
-- Kind: task
-- Status: ready
-- Priority: high
-- Parent: none
-- Depends on: none
-
-**Objective:** Recover a completed implementation or correction whose task checkpoint is missing, while preserving the committed work and requiring ordinary independent review afterward.
-
-**Context:** CDP-014 returned a corrupted evidence path, and the expected selection-run `task.md` was absent. Its candidate branch was clean. Existing `--recover` checks for that file before opening a provider, so neither recovery nor plain `run` can ask the agent to repair the checkpoint. The capture does not establish whether a genuine checkpoint exists at another location.
-
-**Acceptance criteria:**
-
-- Recognize the bounded case of a saved completed implementation or correction result with an identifiable task, workflow step, exact candidate and missing coordinator-bound task checkpoint. Support both new records and the existing v0.1.0 evidence-mismatch record shape. Reject ambiguous outcomes, changed candidate bindings and cases requiring execution recovery instead.
-- Provide a repair turn for task-checkpoint evidence only. For a newly completed, otherwise valid handoff, allow at most one automatic repair attempt for that completed result within the configured execution bounds. For an already-stopped record, an explicit `run --recover` requests the repair. A failed or insufficient repair remains stopped; further repair attempts require explicit operator continuation.
-- Resume the original reagent session when available, otherwise supply a contextual replacement. Identify the authoritative destination, saved completed result, original task identity, relevant source baseline and available evidence. Preserve any existing misplaced checkpoint and repair history. Reagent may restore a genuinely matching checkpoint or reconstruct it from authoritative original task scope and actual retained work/check records. Missing scope or verification facts must remain explicit and produce a blocker when necessary; a placeholder file or invented successful checks are not a repair.
-- Keep the repair limited to external task evidence and its coordination record. Require the same clean candidate checkout before and after the turn, with source, branch refs and candidate identity unchanged. If an agent changes source or refs, preserve the observed work, report the violation and stop rather than resetting it or advancing.
-- Hold repair preparation, in-flight execution and completion in durable states that remain accurate after interruption or provider/setup failure. Respect existing process-ownership checks where available, role settings, timeouts, execution locks and authorized ceilings. Count a repair invocation only when dispatched; preserve all previous invocation and assessment consumption.
-- After successful repair and ordinary evidence/candidate validation, resume the pending initial or correction handoff. Reuse the existing candidate, clear a superseded review when appropriate and perform its required independent assessment. Repair never manufactures an approved verdict, counts as an assessment or authorizes integration. Missing independent-review evidence remains subject to independent reassessment rather than this task-checkpoint repair mechanism.
-- Make run/status output explain whether evidence is missing, a repair is pending/running, or a decision is needed. Show the exact destination, applicable diagnostic and one supported next action. Help and README must describe the implemented recovery boundaries; do not repeatedly suggest a path-only continuation when it cannot repair the identified condition.
-
-**Verification:** Reproduce the CDP-014 shape with evidence written only to a wrong location and with no checkpoint anywhere; do not pre-create the expected file. Cover initial and correction results, new automatic repair, explicit continuation of legacy stopped records, session replacement, unavailable original scope, source/ref mutation, exhausted allowances, provider/setup failure, interrupted repair, repeated explicit attempts and successful return to ordinary review. Assert candidate preservation, no duplicated implementation or assessments, and unchanged exact-commit integration approval. Use deterministic runners and temporary Git repositories; no live Curu run is required.
-
 ## CON-083 — Keep evidence paths stable throughout a task run
 
 - Kind: task

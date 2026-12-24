@@ -38,6 +38,8 @@ func promptForStep(s State, root, step string) (string, error) {
 		prompt = ReagentPrompt(s, root, context)
 	case "correcting":
 		prompt = CorrectionPrompt(s, root, context)
+	case "repairing_evidence":
+		prompt, err = EvidenceRepairPrompt(s, context)
 	case "reviewing":
 		prompt = IragentPrompt(s, root, context)
 	case "integrating":
@@ -76,6 +78,22 @@ Observed changes since the pre-turn checkpoint:
 		}
 	}
 	return prompt, nil
+}
+
+func EvidenceRepairPrompt(s State, roadmapContext string) (string, error) {
+	if s.EvidenceRepair == nil {
+		return "", fmt.Errorf("missing evidence repair context")
+	}
+	r := s.EvidenceRepair
+	return fmt.Sprintf(`Continue as reagent only to repair the missing external task checkpoint for task %s in selected roadmap %s. This is an evidence repair turn, not an implementation or review turn. Work in %s on branch %s. Do not edit source, documentation, Git refs or the candidate commit; do not reset, clean, discard or overwrite existing evidence.
+
+The authoritative task checkpoint destination is exactly: %s
+The saved completed reagent result is disposition %s, task %s, candidate %s, summary %q.
+The original submitted evidence value was %q. Preserve any misplaced checkpoint or repair history. Inspect the selected roadmap, repository guidance, source baseline %s, exact candidate and retained external evidence. Restore a genuinely matching checkpoint at the authoritative destination, or reconstruct it only from the original task scope and actual retained work/check records. Missing scope or verification facts must remain explicit and require a decision_required result; never create a placeholder or invent successful checks.
+
+%s
+
+Before returning, verify the exact destination is a readable regular file and that the checkout, branch refs and candidate are unchanged and clean. Return ready_for_review with the saved task and candidate only after the checkpoint is valid. Return decision_required with a concise question when the retained facts are insufficient. Do not implement, review, integrate, push or publish.`, s.TaskID, s.Roadmap, s.Repository, s.Branch, r.Destination, r.Original.Disposition, r.Original.TaskID, r.Original.Candidate, r.Original.Summary, r.Submitted, s.Base, roadmapContext), nil
 }
 
 func recoveryLastResult(s State) string {

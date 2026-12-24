@@ -76,12 +76,27 @@ type State struct {
 	RejectedEvidencePath   string                                  `json:"rejected_evidence_path,omitempty"`
 	RejectedStep           string                                  `json:"rejected_step,omitempty"`
 	RejectedPriorCandidate string                                  `json:"rejected_prior_candidate,omitempty"`
+	EvidenceRepair         *EvidenceRepair                         `json:"evidence_repair,omitempty"`
+	EvidenceRepairHistory  []EvidenceRepair                        `json:"evidence_repair_history,omitempty"`
 	SubmittedEvidence      string                                  `json:"submitted_evidence,omitempty"`
 	Diagnostics            string                                  `json:"diagnostics,omitempty"`
 	CompletionRecord       string                                  `json:"completion_record,omitempty"`
 	CompletedAt            time.Time                               `json:"completed_at,omitempty"`
 	Updated                time.Time                               `json:"updated"`
 	PreferredTask          string                                  `json:"-"`
+}
+
+// EvidenceRepair records a completed reagent result whose coordinator-bound
+// task checkpoint is absent. The original result is retained so repair can
+// never invent a candidate, task or review verdict.
+type EvidenceRepair struct {
+	Step           string              `json:"step"`
+	Destination    string              `json:"destination"`
+	Submitted      string              `json:"submitted,omitempty"`
+	Original       codexapp.RoleResult `json:"original"`
+	PriorCandidate string              `json:"prior_candidate,omitempty"`
+	Attempts       int                 `json:"attempts"`
+	Automatic      bool                `json:"automatic,omitempty"`
 }
 
 // LimitIncrease records an operator-authorized change to a total execution
@@ -605,6 +620,9 @@ func pendingRecoveryStep(s State) (string, error) {
 	if s.InFlight != nil && s.InFlight.Step != "" {
 		return s.InFlight.Step, nil
 	}
+	if s.EvidenceRepair != nil {
+		return "repairing_evidence", nil
+	}
 	// Compatibility for older records is deliberately based only on durable
 	// workflow bindings, never on narrative or repository guesses.
 	if s.AuthorizedCommit != "" && s.AuthorizedCommit == s.ApprovedCommit {
@@ -904,6 +922,14 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 	if s.Repository != "" && s.Repository != repo {
 		return s, fmt.Errorf("state belongs to %s", s.Repository)
 	}
+	if s.Phase == "repairing_evidence" && s.InFlight == nil && s.EvidenceRepair != nil && s.EvidenceRepair.Attempts == 0 && s.EvidenceRepair.Automatic {
+		s.Phase = "invalid_result"
+		s.PendingStep = "repairing_evidence"
+		s.LastError = fmt.Sprintf("task-checkpoint repair was pending when the run stopped; inspect %s and use --recover to dispatch it", s.EvidenceRepair.Destination)
+		if err := save(dir, s); err != nil {
+			return s, err
+		}
+	}
 	if o.PreferTask != "" && s.Phase != "" && s.Phase != "no_suitable_work" && s.Phase != "task_preference_rejected" {
 		return s, fmt.Errorf("--prefer-task is only valid for fresh selection; continue or resolve the existing active work first")
 	}
@@ -965,7 +991,7 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 	if o.Recover && (o.MaxAttempts > 0 || o.MaxAssessments > 0 || o.TurnTimeout > 0 || o.StallTimeout > 0) {
 		return s, fmt.Errorf("recovery may override only the continued role model and effort")
 	}
-	if s.ActiveRecovery != nil && s.InFlight == nil && (s.Phase == "engineering" || s.Phase == "reviewing" || s.Phase == "correcting" || s.Phase == "integrating") {
+	if s.ActiveRecovery != nil && s.InFlight == nil && (s.Phase == "engineering" || s.Phase == "reviewing" || s.Phase == "correcting" || s.Phase == "integrating" || s.Phase == "repairing_evidence") {
 		// Normalize records written by the initial CON-077 candidate before the
 		// dedicated stopped recovery phase was introduced.
 		s.Phase = "recovering"
@@ -981,7 +1007,7 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 			return s, err
 		}
 	}
-	if s.InFlight != nil && (s.Phase == "engineering" || s.Phase == "reviewing" || s.Phase == "correcting" || s.Phase == "integrating") {
+	if s.InFlight != nil && (s.Phase == "engineering" || s.Phase == "reviewing" || s.Phase == "correcting" || s.Phase == "integrating" || s.Phase == "repairing_evidence") {
 		if s.PendingStep == "" {
 			s.PendingStep = s.Phase
 		}
@@ -1071,7 +1097,11 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 	case "integration_failed", "execution_failed", "execution_uncertain", "invalid_result", "source_changed", "limit_exhausted", "recovering":
 		if o.Recover {
 			if s.Phase == "invalid_result" {
-				s, err = continueRejectedEvidence(dir, s)
+				if s.EvidenceRepair != nil || legacyMissingTaskCheckpoint(s) {
+					s, err = continueEvidenceRepair(dir, s)
+				} else {
+					s, err = continueRejectedEvidence(dir, s)
+				}
 				if err != nil {
 					return s, err
 				}
@@ -1177,7 +1207,7 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 	if s.Phase == "blocked" || s.Phase == "awaiting_approval" {
 		return s, nil
 	}
-	if s.Phase != "engineering" && s.Phase != "reviewing" && s.Phase != "correcting" && s.Phase != "integrating" && !(s.Phase == "recovering" && s.ActiveRecovery != nil) {
+	if s.Phase != "engineering" && s.Phase != "reviewing" && s.Phase != "correcting" && s.Phase != "integrating" && s.Phase != "repairing_evidence" && !(s.Phase == "recovering" && s.ActiveRecovery != nil) {
 		return s, fmt.Errorf("unsupported active phase %q", s.Phase)
 	}
 	pendingPhase := s.Phase
@@ -1302,7 +1332,7 @@ func Run(ctx context.Context, o Options, open func(context.Context, string, io.W
 			}
 			return completed, nil
 		}
-		if s.Phase != "reviewing" && s.Phase != "correcting" {
+		if s.Phase != "reviewing" && s.Phase != "correcting" && s.Phase != "repairing_evidence" {
 			return s, nil
 		}
 	}
@@ -1366,6 +1396,15 @@ func recordRecoveryProcesses(inFlight *InFlight, identities []stop.Identity) {
 }
 
 func recoverySetupError(dir string, s State, err error) (State, error) {
+	if s.EvidenceRepair != nil && s.InFlight == nil {
+		s.Phase = "execution_failed"
+		s.PendingStep = "repairing_evidence"
+		s.LastError = "task-checkpoint repair setup failed before dispatch: " + err.Error()
+		if saveErr := save(dir, s); saveErr != nil {
+			return s, fmt.Errorf("%v; save stopped repair state: %w", err, saveErr)
+		}
+		return s, err
+	}
 	if s.ActiveRecovery == nil || s.InFlight != nil {
 		return s, err
 	}
@@ -1425,7 +1464,7 @@ func setLimitExhausted(s *State, pending string) {
 // It relies only on structured workflow bindings and refuses ambiguous shapes.
 func pendingLimitPhase(s State) (string, error) {
 	if s.LimitPhase != "" {
-		if s.LimitPhase != "engineering" && s.LimitPhase != "reviewing" && s.LimitPhase != "correcting" && s.LimitPhase != "integrating" && s.LimitPhase != "awaiting_approval" {
+		if s.LimitPhase != "engineering" && s.LimitPhase != "reviewing" && s.LimitPhase != "correcting" && s.LimitPhase != "repairing_evidence" && s.LimitPhase != "integrating" && s.LimitPhase != "awaiting_approval" {
 			return "", fmt.Errorf("limit-exhausted state has unsupported pending phase %q", s.LimitPhase)
 		}
 		return s.LimitPhase, nil
@@ -1621,6 +1660,9 @@ func turn(ctx context.Context, runner Runner, dir string, s State, role dispatch
 	s.Phase = step
 	s.LastError = ""
 	s.InFlight = &InFlight{Role: role, ThreadID: thread.ID, Step: step, Checkpoint: preTurn}
+	if step == "repairing_evidence" && s.EvidenceRepair != nil {
+		s.EvidenceRepair.Attempts++
+	}
 	if recorder, ok := runner.(processRecorder); ok {
 		recordRecoveryProcesses(s.InFlight, recorder.RecoveryProcesses())
 	}
@@ -1832,6 +1874,26 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 			}
 			evidence := taskEvidencePath(dir, s.Roadmap, s.TaskID)
 			if err := verifyEvidence(s.Repository, evidence); err != nil {
+				if isMissingEvidence(err) {
+					s.RejectedEvidence = result.Evidence
+					s.RejectedEvidencePath = evidence
+					s.RejectedStep = step
+					s.EvidenceRepair = &EvidenceRepair{Step: step, Destination: evidence, Submitted: result.Evidence, Original: result, PriorCandidate: priorCandidate, Automatic: true}
+					if s.Attempts >= s.MaxAttempts {
+						setLimitExhausted(&s, "repairing_evidence")
+						if saveErr := save(dir, s); saveErr != nil {
+							return s, saveErr
+						}
+						return s, nil
+					}
+					s.Phase = "repairing_evidence"
+					s.PendingStep = "repairing_evidence"
+					s.LastError = fmt.Sprintf("task checkpoint is missing at %s; one automatic evidence repair is pending", evidence)
+					if saveErr := save(dir, s); saveErr != nil {
+						return s, saveErr
+					}
+					return s, nil
+				}
 				s.PendingStep = step
 				s.RejectedStep = step
 				if step == "correcting" {
@@ -1899,6 +1961,8 @@ func routeResult(dir string, s State, role dispatch.Role, step string, result co
 		} else {
 			s.Phase = "correcting"
 		}
+	case "repairing_evidence":
+		return routeEvidenceRepair(dir, s, result)
 	case "integrating":
 		if result.TaskID != s.TaskID || result.Candidate != s.AuthorizedCommit || s.AuthorizedCommit == "" || s.AuthorizedCommit != s.ApprovedCommit {
 			return halt(dir, s, "invalid_result", fmt.Errorf("integration result identity differs from authorized candidate"))
@@ -1999,6 +2063,110 @@ func continueRejectedEvidence(dir string, s State) (State, error) {
 	}
 	s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep, s.RejectedPriorCandidate = "", "", "", ""
 	return routeResult(dir, s, recoveryRole(step), step, result)
+}
+
+// continueEvidenceRepair turns an explicitly requested continuation of a
+// missing-checkpoint result into the ordinary repair phase. It never accepts
+// the saved result until the exact destination has been recreated and the
+// candidate binding is still unchanged.
+func continueEvidenceRepair(dir string, s State) (State, error) {
+	r := s.EvidenceRepair
+	if r == nil && (s.RejectedStep == "engineering" || s.RejectedStep == "correcting") && s.LastResult != nil && s.RejectedEvidencePath != "" {
+		// v0.1.0 stored the completed result and rejected path separately. Make
+		// the repair context durable before doing any new provider work.
+		r = &EvidenceRepair{
+			Step:           s.RejectedStep,
+			Destination:    s.RejectedEvidencePath,
+			Submitted:      s.RejectedEvidence,
+			Original:       *s.LastResult,
+			PriorCandidate: s.RejectedPriorCandidate,
+		}
+		if r.Original.TaskID == "" {
+			r.Original.TaskID = s.TaskID
+		}
+		if r.Original.Candidate == "" {
+			r.Original.Candidate = s.Candidate
+		}
+		s.EvidenceRepair = r
+	}
+	if r == nil || r.Destination == "" || r.Original.TaskID == "" || r.Original.TaskID != s.TaskID || r.Original.Candidate == "" || r.Step != "engineering" && r.Step != "correcting" || r.Step == "correcting" && r.PriorCandidate == "" {
+		return s, fmt.Errorf("--recover supports only an identifiable missing task-checkpoint repair")
+	}
+	if err := verifyEvidence(s.Repository, r.Destination); err == nil {
+		return s, fmt.Errorf("--recover rejected: task checkpoint already exists; inspect the active result")
+	} else if !isMissingEvidence(err) {
+		return s, fmt.Errorf("--recover rejected: task checkpoint destination is unsafe: %w", err)
+	}
+	check := s
+	check.Candidate = r.Original.Candidate
+	if r.Step == "correcting" {
+		check.Candidate = r.Original.Candidate
+	}
+	if err := verifyCandidate(check); err != nil {
+		return s, fmt.Errorf("--recover rejected: candidate binding changed: %w", err)
+	}
+	r.Automatic = false
+	s.EvidenceRepair = r
+	s.Phase = "repairing_evidence"
+	s.PendingStep = "repairing_evidence"
+	s.LastError = fmt.Sprintf("explicit task-checkpoint repair requested for missing %s", r.Destination)
+	return saveAndReturn(dir, s)
+}
+
+func routeEvidenceRepair(dir string, s State, repairResult codexapp.RoleResult) (State, error) {
+	r := s.EvidenceRepair
+	if r == nil {
+		return halt(dir, s, "invalid_result", fmt.Errorf("evidence repair has no saved original result"))
+	}
+	if repairResult.Disposition == "decision_required" || repairResult.Disposition == "blocker" {
+		s.Phase = "blocked"
+		s.Question = repairResult.Question
+		s.QuestionRole = dispatch.Reagent
+		s.BlockedPhase = "repairing_evidence"
+		s.LastError = "task-checkpoint repair needs an operator decision"
+		return s, save(dir, s)
+	}
+	if repairResult.Disposition != "ready_for_review" {
+		s.PendingStep = "repairing_evidence"
+		return halt(dir, s, "invalid_result", fmt.Errorf("evidence repair returned %q; no checkpoint was accepted", repairResult.Disposition))
+	}
+	check := s
+	check.Candidate = r.Original.Candidate
+	if err := verifyCandidate(check); err != nil {
+		s.PendingStep = "repairing_evidence"
+		return halt(dir, s, "source_changed", fmt.Errorf("evidence repair changed candidate checkout: %w", err))
+	}
+	if err := verifyEvidence(s.Repository, r.Destination); err != nil {
+		s.PendingStep = "repairing_evidence"
+		return halt(dir, s, "invalid_result", fmt.Errorf("task-checkpoint repair did not create %s: %w", r.Destination, err))
+	}
+	original := r.Original
+	if r.Step == "correcting" {
+		s.Candidate = r.PriorCandidate
+	}
+	s.EvidenceRepairHistory = append(s.EvidenceRepairHistory, *r)
+	s.EvidenceRepair = nil
+	s.RejectedEvidence, s.RejectedEvidencePath, s.RejectedStep, s.RejectedPriorCandidate = "", "", "", ""
+	return routeResult(dir, s, recoveryRole(r.Step), r.Step, original)
+}
+
+func isMissingEvidence(err error) bool { return errors.Is(err, os.ErrNotExist) }
+
+func legacyMissingTaskCheckpoint(s State) bool {
+	if s.EvidenceRepair != nil || s.LastResult == nil || s.RejectedEvidencePath == "" {
+		return false
+	}
+	if s.RejectedStep != "engineering" && s.RejectedStep != "correcting" {
+		return false
+	}
+	return isMissingEvidence(verifyEvidence(s.Repository, s.RejectedEvidencePath))
+}
+
+func saveAndReturn(dir string, s State) (State, error) {
+	if err := save(dir, s); err != nil {
+		return s, err
+	}
+	return s, nil
 }
 
 // Evidence is agent-owned Markdown. Only its external location and readable

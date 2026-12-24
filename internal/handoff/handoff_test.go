@@ -31,6 +31,7 @@ type fakeRunner struct {
 	skipTaskEvidence           bool
 	skipCorrectionEvidence     bool
 	skipReviewEvidence         bool
+	repairTaskEvidence         bool
 	reportEvidence             bool
 	evidenceOverride           string
 	reviewEvidenceOverride     string
@@ -62,6 +63,18 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 	if f.fail != nil {
 		<-ctx.Done()
 		return codexapp.TurnOutcome{ThreadID: id, TurnID: s.Role + "-turn"}, ctx.Err()
+	}
+	if strings.Contains(prompt, "missing external task checkpoint") {
+		candidate := gitTest(f.repo, "rev-parse", "HEAD")
+		if f.repairTaskEvidence {
+			state, err := read(f.evidenceDir)
+			if err != nil {
+				return codexapp.TurnOutcome{}, err
+			}
+			writeEvidence(taskEvidencePath(f.evidenceDir, state.Roadmap, state.TaskID))
+		}
+		body := result("ready_for_review", "Repair attempted", "APP-002", candidate)
+		return codexapp.TurnOutcome{ThreadID: id, TurnID: s.Role + "-turn", Status: "completed", FinalText: body}, nil
 	}
 	result := f.output[f.turns-1]
 	parsed, _ := codexapp.ParseRoleResult(result)
@@ -130,6 +143,30 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 		}
 	}
 	return codexapp.TurnOutcome{ThreadID: id, TurnID: s.Role + "-turn", Status: "completed", FinalText: result}, nil
+}
+
+func TestAutomaticTaskEvidenceRepairReturnsToReview(t *testing.T) {
+	repo := testRepo(t)
+	root := t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeRunner{
+		repo: repo, evidenceDir: dir, models: model(), skipTaskEvidence: true, repairTaskEvidence: true,
+		output: []string{
+			result("ready_for_review", "Ready", "APP-002", "CANDIDATE"),
+			result("approved", "Approved", "APP-002", "CANDIDATE"),
+			result("approved", "Approved after repair", "APP-002", "CANDIDATE"),
+		},
+	}
+	s, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err != nil || s.Phase != "awaiting_approval" || s.Assessments != 1 || fake.turns != 3 || s.EvidenceRepair != nil {
+		t.Fatalf("automatic task evidence repair: %+v %v turns=%d", s, err, fake.turns)
+	}
+	if !strings.Contains(fake.prompts[1], "evidence repair turn") || !strings.Contains(fake.prompts[1], filepath.Join("evidence", "task.md")) {
+		t.Fatalf("repair prompt omitted bounded destination: %s", fake.prompts[1])
+	}
 }
 
 func selectedRoadmapInPrompt(prompt string) string {
@@ -642,7 +679,7 @@ func TestMissingAgentEvidenceStopsHandoff(t *testing.T) {
 		wantTurns            int
 		wantError            string
 	}{
-		{"task", true, false, 1, "task evidence"},
+		{"task", true, false, 2, "task-checkpoint repair did not create"},
 		{"review", false, true, 2, "review evidence"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -680,11 +717,11 @@ func TestMissingCorrectionTaskEvidenceRetainsRecoveryContextAfterReload(t *testi
 		},
 	}
 	state, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
-	if err == nil || state.Phase != "invalid_result" || state.PendingStep != "correcting" || state.RejectedStep != "correcting" || state.RejectedPriorCandidate == "" || state.Candidate == state.RejectedPriorCandidate || state.LastResult == nil || state.LastResult.Candidate != state.Candidate || !strings.Contains(state.LastError, "task evidence") {
+	if err == nil || state.Phase != "invalid_result" || state.PendingStep != "repairing_evidence" || state.RejectedStep != "correcting" || state.EvidenceRepair == nil || !strings.Contains(state.LastError, "task-checkpoint repair") {
 		t.Fatalf("correction evidence context was not retained: %+v %v", state, err)
 	}
 	reloaded, err := Status(Options{Repository: repo, Root: root})
-	if err != nil || reloaded.Phase != "invalid_result" || reloaded.PendingStep != "correcting" || reloaded.RejectedStep != "correcting" || reloaded.RejectedPriorCandidate != state.RejectedPriorCandidate || reloaded.Candidate != state.Candidate {
+	if err != nil || reloaded.Phase != "invalid_result" || reloaded.PendingStep != "repairing_evidence" || reloaded.RejectedStep != "correcting" || reloaded.RejectedPriorCandidate != state.RejectedPriorCandidate || reloaded.Candidate != state.Candidate {
 		t.Fatalf("reloaded correction evidence context changed: %+v %v", reloaded, err)
 	}
 }

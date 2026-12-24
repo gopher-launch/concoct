@@ -326,6 +326,10 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 		}
 		terminalPrintln(w, now, "Proposed recovery: resume the saved session when available, otherwise dispatch a contextual replacement session.")
 	}
+	if s.Phase == "repairing_evidence" && s.EvidenceRepair != nil {
+		terminalPrintln(w, now, "Task checkpoint repair destination:", s.EvidenceRepair.Destination)
+		terminalPrintln(w, now, "Repair status: evidence repair is pending or running; source and candidate must remain unchanged.")
+	}
 	terminalPrintf(w, now, "Invocations: %d/%d\n", s.Attempts, s.MaxAttempts)
 	if s.MaxAssessments > 0 {
 		terminalPrintf(w, now, "Independent assessments: %d/%d\n", s.Assessments, s.MaxAssessments)
@@ -369,6 +373,12 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 		args = append(args, "--recover")
 		terminalPrintln(w, now, "To continue this evidence-only rejection after verifying the saved result, candidate and selected file:", shellCommand(command.executable, args...))
 	}
+	if (s.Phase == "invalid_result" || s.Phase == "execution_failed") && s.EvidenceRepair != nil {
+		args := continuationArgs(command, s)
+		args = append(args, "--recover")
+		terminalPrintf(w, now, "Missing task checkpoint: %s\n", s.EvidenceRepair.Destination)
+		terminalPrintln(w, now, "To explicitly repair the saved task checkpoint after inspecting the preserved candidate and evidence:", shellCommand(command.executable, args...))
+	}
 	if s.Phase == "completed" {
 		terminalPrintln(w, now, "No active work. To start the next ready task from the current clean checkout:", shellCommand(command.executable, continuationArgs(command, s)...))
 	}
@@ -396,7 +406,7 @@ func readableDuration(value time.Duration) string {
 }
 func usage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: concoct run [--prefer-task TASK-ID] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH] [--reagent-model MODEL] [--iragent-model MODEL] [--reagent-effort EFFORT] [--iragent-effort EFFORT] [--dispatch-limit N] [--review-limit N] [--turn-timeout DURATION] [--stall-timeout DURATION] [--json] [--quiet]\n       concoct run --answer TEXT [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run --approve COMMIT [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run --recover [continued role model/effort option] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct run [--approve-review-limit-increase TOTAL] [--approve-invocation-limit-increase TOTAL] [--repo PATH] [--root PATH] [--roadmap PATH] [--codex PATH]\n       concoct status [--repo PATH] [--root PATH] [--json]\n       concoct help | version\n\n--prefer-task TASK-ID suggests one task during fresh selection; reagent still decides eligibility after inspecting the roadmap and repository guidance. It cannot be used while work is active. --roadmap PATH selects the authoritative roadmap for fresh work; relative paths resolve from --repo. Active work retains its recorded roadmap. --recover explicitly continues a failed or uncertain agent turn, resuming its saved session when available and preserving source, evidence and consumed limits. Explicit --codex PATH is repeated in generated run commands because provider selection is invocation-only.")
-	fmt.Fprintln(w, "--recover also continues an evidence-only invalid result after revalidating its saved structured result, exact candidate and required external evidence path.")
+	fmt.Fprintln(w, "--recover also continues an evidence-only invalid result after revalidating its saved structured result, exact candidate and required external evidence path. A missing coordinator-bound task checkpoint starts bounded task-checkpoint repair; review evidence is not repaired.")
 }
 
 func handoffRoleForStep(step string) string {
