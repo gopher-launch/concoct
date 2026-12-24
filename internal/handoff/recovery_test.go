@@ -67,7 +67,12 @@ func (r *recoveryRunner) RunRoleTurn(_ context.Context, id, prompt string, setti
 		gitTest(r.repo, "add", "feature.txt")
 		gitTest(r.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "recovered candidate")
 		evidence := taskEvidencePath(r.evidenceDir, state.Roadmap, "APP-002")
-		writeEvidence(evidence)
+		if err := os.MkdirAll(filepath.Dir(evidence), 0700); err != nil {
+			return codexapp.TurnOutcome{}, err
+		}
+		if err := os.WriteFile(evidence, []byte("recovered task checkpoint self-reference: "+evidence+"\n"), 0600); err != nil {
+			return codexapp.TurnOutcome{}, err
+		}
 		result["task_id"], result["candidate"], result["evidence"], result["question"] = "APP-002", gitTest(r.repo, "rev-parse", "HEAD"), evidence, nil
 	}
 	if settings.Role == "iragent" {
@@ -238,6 +243,10 @@ func TestRecoveredSelectionAssociationPreservesRecoveryDiagnostics(t *testing.T)
 	}
 	if _, err := os.Stat(oldRun); err != nil {
 		t.Fatalf("canonical selection run disappeared: %v", err)
+	}
+	checkpointPath := taskEvidencePath(dir, recovered.Roadmap, recovered.TaskID)
+	if body, err := os.ReadFile(checkpointPath); err != nil || !strings.Contains(string(body), checkpointPath) {
+		t.Fatalf("recovered task checkpoint did not remain self-resolvable: %q %v", body, err)
 	}
 }
 

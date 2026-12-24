@@ -39,6 +39,7 @@ type fakeRunner struct {
 	correctionEvidenceOverride string
 	syncReviewCandidate        bool
 	beforeTurn                 func(string)
+	taskEvidencePaths          []string
 }
 
 func (f *fakeRunner) Models(context.Context) ([]codexapp.Model, error) { return f.models, nil }
@@ -54,6 +55,9 @@ func (f *fakeRunner) ResumeThread(_ context.Context, id string, _ bool, _ codexa
 func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codexapp.RoleSettings, emit func(codexapp.Event)) (codexapp.TurnOutcome, error) {
 	f.prompts = append(f.prompts, prompt)
 	f.turns++
+	if f.evidenceDir != "" {
+		f.taskEvidencePaths = append(f.taskEvidencePaths, taskEvidencePath(f.evidenceDir, selectedRoadmapInPrompt(prompt), "APP-002"))
+	}
 	emit(codexapp.Event{Kind: "turn/started", ThreadID: id, TurnID: s.Role + "-turn"})
 	if f.beforeTurn != nil {
 		f.beforeTurn(s.Role)
@@ -172,6 +176,9 @@ func TestAutomaticTaskEvidenceRepairReturnsToReview(t *testing.T) {
 	}
 	if !strings.Contains(fake.prompts[1], "evidence repair turn") || !strings.Contains(fake.prompts[1], filepath.Join("evidence", "task.md")) {
 		t.Fatalf("repair prompt omitted bounded destination: %s", fake.prompts[1])
+	}
+	if len(fake.taskEvidencePaths) != 3 || fake.taskEvidencePaths[0] != fake.taskEvidencePaths[1] || fake.taskEvidencePaths[1] != fake.taskEvidencePaths[2] || s.Evidence != fake.taskEvidencePaths[0] {
+		t.Fatalf("task evidence path changed during evidence repair: paths=%v state=%s", fake.taskEvidencePaths, s.Evidence)
 	}
 }
 

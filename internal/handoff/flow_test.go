@@ -31,6 +31,7 @@ type flowRunner struct {
 	staleReviewEvidence    bool
 	linkedReviewEvidence   bool
 	thirdReviewAlias       string
+	canonicalTaskEvidence  string
 }
 
 func (f *flowRunner) Models(context.Context) ([]codexapp.Model, error) { return model(), nil }
@@ -72,6 +73,12 @@ func (f *flowRunner) RunRoleTurn(_ context.Context, id, prompt string, s codexap
 	onEvent(codexapp.Event{Kind: "turn/started", ThreadID: id, TurnID: fmt.Sprintf("turn-%d", step+1)})
 	selectedRoadmap := selectedRoadmapInPrompt(prompt)
 	taskEvidence := taskEvidencePath(f.root, selectedRoadmap, "APP-002")
+	if f.canonicalTaskEvidence == "" {
+		f.canonicalTaskEvidence = taskEvidence
+		if !strings.Contains(prompt, taskEvidence) {
+			panic("initial prompt omitted canonical task evidence path")
+		}
+	}
 	reviewEvidence := func(n int) string { return reviewPath(f.root, selectedRoadmap, "APP-002", n) }
 	var result string
 	switch step {
@@ -89,7 +96,7 @@ func (f *flowRunner) RunRoleTurn(_ context.Context, id, prompt string, s codexap
 		}
 		gitTest(f.repo, "add", "feature.txt")
 		gitTest(f.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "initial")
-		writeEvidence(taskEvidence)
+		f.writeTaskEvidence(taskEvidence)
 		result = flowResult("ready_for_review", "Initial implementation", "APP-002", gitTest(f.repo, "rev-parse", "HEAD"), nil, nil)
 	case 1:
 		if f.blocker {
@@ -102,7 +109,7 @@ func (f *flowRunner) RunRoleTurn(_ context.Context, id, prompt string, s codexap
 			}
 			gitTest(f.repo, "add", "feature.txt")
 			gitTest(f.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "answered")
-			writeEvidence(taskEvidence)
+			f.writeTaskEvidence(taskEvidence)
 			result = flowResult("ready_for_review", "Answered implementation", "APP-002", gitTest(f.repo, "rev-parse", "HEAD"), nil, nil)
 			break
 		}
@@ -140,7 +147,7 @@ func (f *flowRunner) RunRoleTurn(_ context.Context, id, prompt string, s codexap
 		}
 		gitTest(f.repo, "add", "feature.txt")
 		gitTest(f.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "corrected")
-		writeEvidence(taskEvidence)
+		f.writeTaskEvidence(taskEvidence)
 		result = flowResult("ready_for_review", "Corrected candidate", "APP-002", gitTest(f.repo, "rev-parse", "HEAD"), nil, nil)
 	case 3:
 		if s.Role != "iragent" {
@@ -175,7 +182,7 @@ func (f *flowRunner) RunRoleTurn(_ context.Context, id, prompt string, s codexap
 			}
 			gitTest(f.repo, "add", "feature.txt")
 			gitTest(f.repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "corrected again")
-			writeEvidence(taskEvidence)
+			f.writeTaskEvidence(taskEvidence)
 			result = flowResult("ready_for_review", "Second corrected candidate", "APP-002", gitTest(f.repo, "rev-parse", "HEAD"), nil, nil)
 			break
 		}
@@ -213,6 +220,14 @@ func (f *flowRunner) RunRoleTurn(_ context.Context, id, prompt string, s codexap
 	}
 	return codexapp.TurnOutcome{ThreadID: id, TurnID: fmt.Sprintf("turn-%d", step+1), Status: "completed", FinalText: result}, nil
 }
+func (f *flowRunner) writeTaskEvidence(path string) {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(path, []byte("task checkpoint self-reference: "+f.canonicalTaskEvidence+"\n"), 0600); err != nil {
+		panic(err)
+	}
+}
 func testFlow(t *testing.T, options Options, f *flowRunner) (State, error) {
 	t.Helper()
 	return Run(context.Background(), options, func(context.Context, string, io.Writer) (Runner, error) { return f, nil })
@@ -246,6 +261,13 @@ func TestRequestedChangesCorrectionReassessmentApprovalIntegration(t *testing.T)
 	}
 	if s.Phase != "completed" || s.AuthorizedCommit != candidate || s.Attempts != 5 || f.turns != 5 || s.CompletionRecord == "" || s.CompletedAt.IsZero() || gitTest(repo, "rev-parse", "main") != candidate || gitTest(repo, "branch", "--show-current") != "main" {
 		t.Fatalf("integration result: %+v", s)
+	}
+	if s.Evidence != f.canonicalTaskEvidence {
+		t.Fatalf("task evidence path changed across correction and completion: initial=%s final=%s", f.canonicalTaskEvidence, s.Evidence)
+	}
+	body, err := os.ReadFile(f.canonicalTaskEvidence)
+	if err != nil || !strings.Contains(string(body), f.canonicalTaskEvidence) {
+		t.Fatalf("self-referencing task checkpoint was not retained: %q %v", body, err)
 	}
 	status, err := Status(Options{Repository: repo, Root: root})
 	if err != nil || status.Phase != "completed" || status.Candidate != candidate || status.CompletionRecord != s.CompletionRecord {
@@ -515,6 +537,12 @@ func TestBlockerAnswerContinuesSameTask(t *testing.T) {
 	s, err = testFlow(t, Options{Repository: repo, Root: root, Answer: "Use safe mode"}, f)
 	if err != nil || s.Phase != "awaiting_approval" || s.Attempts != 3 || s.Assessments != 1 || s.TaskID != "APP-002" || f.starts != 2 || f.resumes != 1 {
 		t.Fatalf("answer routing: %+v %v", s, err)
+	}
+	if s.Evidence != f.canonicalTaskEvidence {
+		t.Fatalf("blocker answer changed task evidence path: initial=%s final=%s", f.canonicalTaskEvidence, s.Evidence)
+	}
+	if body, err := os.ReadFile(f.canonicalTaskEvidence); err != nil || !strings.Contains(string(body), f.canonicalTaskEvidence) {
+		t.Fatalf("blocker checkpoint self-reference was not retained: %q %v", body, err)
 	}
 }
 func TestSessionReplacementKeepsCountsAndContext(t *testing.T) {
