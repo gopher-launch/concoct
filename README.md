@@ -13,7 +13,7 @@ go install github.com/gopher-launch/concoct/cmd/concoct@v0.1.0
 concoct version
 ```
 
-Ensure Go's binary installation directory (`GOBIN`, or `$(go env GOPATH)/bin` when unset) is on `PATH`. The release binary reports `0.1.0`. To install from a local source checkout instead, run `go install ./cmd/concoct` in that checkout.
+Ensure Go's binary installation directory (`GOBIN`, or `$(go env GOPATH)/bin` when unset) is on `PATH`. The tagged release binary reports `0.1.0`. To install from the current development checkout instead, run `go install ./cmd/concoct` in that checkout; its version reports `0.2.0-dev` with the embedded Git revision as described below.
 
 Both agent roles run with `danger-full-access` and approval prompts disabled. Only run Concoct in a trusted checkout with host access you intend to give the agents. Exact-commit approval gates the coordinator's integration step; instructions against premature integration, pushing and publishing are workflow policy, not a technical restriction on agent commands.
 
