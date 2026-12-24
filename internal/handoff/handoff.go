@@ -2092,6 +2092,9 @@ func continueEvidenceRepair(dir string, s State) (State, error) {
 	if r == nil || r.Destination == "" || r.Original.TaskID == "" || r.Original.TaskID != s.TaskID || r.Original.Candidate == "" || r.Step != "engineering" && r.Step != "correcting" || r.Step == "correcting" && r.PriorCandidate == "" {
 		return s, fmt.Errorf("--recover supports only an identifiable missing task-checkpoint repair")
 	}
+	if err := validateEvidenceRepairContext(dir, s, *r); err != nil {
+		return s, fmt.Errorf("--recover rejected: %w", err)
+	}
 	if err := verifyEvidence(s.Repository, r.Destination); err == nil {
 		return s, fmt.Errorf("--recover rejected: task checkpoint already exists; inspect the active result")
 	} else if !isMissingEvidence(err) {
@@ -2151,6 +2154,37 @@ func routeEvidenceRepair(dir string, s State, repairResult codexapp.RoleResult) 
 }
 
 func isMissingEvidence(err error) bool { return errors.Is(err, os.ErrNotExist) }
+
+func validateEvidenceRepairContext(dir string, s State, r EvidenceRepair) error {
+	expected := taskEvidencePath(dir, s.Roadmap, s.TaskID)
+	if filepath.Clean(r.Destination) != filepath.Clean(expected) {
+		return fmt.Errorf("task checkpoint destination %q is not the coordinator-bound path %q", r.Destination, expected)
+	}
+	if !filepath.IsAbs(r.Destination) {
+		return fmt.Errorf("task checkpoint destination %q is not absolute", r.Destination)
+	}
+	resolved, err := resolveProspectivePath(r.Destination)
+	if err != nil {
+		return fmt.Errorf("resolve task checkpoint destination: %w", err)
+	}
+	if pathWithin(s.Repository, resolved) {
+		return fmt.Errorf("task checkpoint destination %q is inside the product repository", r.Destination)
+	}
+	if r.Original.Disposition != "ready_for_review" || r.Original.TaskID != s.TaskID || r.Original.Candidate != s.Candidate {
+		return fmt.Errorf("saved reagent result does not bind the current ready-for-review task and candidate")
+	}
+	if r.Step == "correcting" {
+		if r.PriorCandidate == "" || r.PriorCandidate == r.Original.Candidate {
+			return fmt.Errorf("saved correction result lacks a distinct prior candidate")
+		}
+		if _, err := git(s.Repository, "merge-base", "--is-ancestor", r.PriorCandidate, r.Original.Candidate); err != nil {
+			return fmt.Errorf("saved correction candidate is not based on its prior candidate: %w", err)
+		}
+	}
+	check := s
+	check.Candidate = r.Original.Candidate
+	return verifyCandidate(check)
+}
 
 func legacyMissingTaskCheckpoint(s State) bool {
 	if s.EvidenceRepair != nil || s.LastResult == nil || s.RejectedEvidencePath == "" {

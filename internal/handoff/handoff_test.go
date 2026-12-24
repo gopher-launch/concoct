@@ -169,6 +169,50 @@ func TestAutomaticTaskEvidenceRepairReturnsToReview(t *testing.T) {
 	}
 }
 
+func TestLegacyEvidenceRepairRejectsUnsafeAndAmbiguousRecords(t *testing.T) {
+	repo, root := testRepo(t), t.TempDir()
+	base := gitTest(repo, "rev-parse", "HEAD")
+	gitTest(repo, "switch", "-qc", "task/APP-002")
+	if err := os.WriteFile(filepath.Join(repo, "feature.txt"), []byte("candidate\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(repo, "add", "feature.txt")
+	gitTest(repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "candidate")
+	candidate := gitTest(repo, "rev-parse", "HEAD")
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(dir, "run")
+	if err := os.MkdirAll(filepath.Join(runDir, "evidence"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	state := State{Repository: repo, RunDirectory: runDir, Roadmap: filepath.Join(repo, "roadmap.md"), Parent: "main", Base: base, Branch: "task/APP-002", TaskID: "APP-002", Candidate: candidate, Phase: "invalid_result", PendingStep: "correcting"}
+	if err := save(dir, state); err != nil {
+		t.Fatal(err)
+	}
+	expected := taskEvidencePath(dir, state.Roadmap, state.TaskID)
+	for _, tc := range []struct {
+		name, destination, disposition, want string
+	}{
+		{"inside repository", filepath.Join(repo, "missing", "task.md"), "ready_for_review", "not the coordinator-bound path"},
+		{"ambiguous result", expected, "approved", "saved reagent result"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			copy := state
+			copy.RejectedStep = "correcting"
+			copy.RejectedEvidencePath = tc.destination
+			copy.RejectedEvidence = "/wrong/location/task.md"
+			copy.RejectedPriorCandidate = base
+			copy.LastResult = &codexapp.RoleResult{Disposition: tc.disposition, Summary: "saved", TaskID: "APP-002", Candidate: candidate, Evidence: copy.RejectedEvidence}
+			_, err := continueEvidenceRepair(dir, copy)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("legacy repair was not rejected before dispatch: %v", err)
+			}
+		})
+	}
+}
+
 func selectedRoadmapInPrompt(prompt string) string {
 	const prefix = "Selected roadmap: "
 	for _, line := range strings.Split(prompt, "\n") {

@@ -155,6 +155,35 @@ func TestRecoveryPresentationIncludesContextualCommand(t *testing.T) {
 	}
 }
 
+func TestEvidenceRepairPresentationCoversStoppedSubstates(t *testing.T) {
+	for _, tc := range []struct {
+		phase string
+		want  []string
+		avoid string
+	}{
+		{"blocked", []string{"Task checkpoint repair destination: /tmp/external/task.md", "Repair status: task-checkpoint repair is blocked", "--answer TEXT"}, "--recover"},
+		{"limit_exhausted", []string{"Task checkpoint repair destination: /tmp/external/task.md", "Repair status: task-checkpoint repair is waiting", "--approve-invocation-limit-increase 4"}, "--recover"},
+		{"invalid_result", []string{"Task checkpoint repair destination: /tmp/external/task.md", "Repair status: task-checkpoint repair is stopped", "--recover"}, "--answer TEXT"},
+	} {
+		t.Run(tc.phase, func(t *testing.T) {
+			state := handoff.State{Phase: tc.phase, Repository: "/tmp/repo", Roadmap: "/tmp/repo/roadmap.md", TaskID: "APP-002", Attempts: 3, MaxAttempts: 3, MaxAssessments: 3, EvidenceRepair: &handoff.EvidenceRepair{Destination: "/tmp/external/task.md"}}
+			if tc.phase == "blocked" {
+				state.Question = &codexapp.RoleQuestion{Text: "need scope"}
+			}
+			var out bytes.Buffer
+			displayWithContext(&out, state, false, commandContext{executable: "concoct", options: handoff.Options{Root: "/tmp/root"}})
+			for _, want := range tc.want {
+				if !strings.Contains(out.String(), want) {
+					t.Fatalf("missing %q in %s", want, out.String())
+				}
+			}
+			if tc.avoid != "" && strings.Contains(out.String(), tc.avoid) {
+				t.Fatalf("unexpected action %q in %s", tc.avoid, out.String())
+			}
+		})
+	}
+}
+
 func TestRecoveryDispatchPresentationIsReadableAndJSONSafe(t *testing.T) {
 	s := handoff.State{Attempts: 2, MaxAttempts: 12, Assessments: 1, MaxAssessments: 3, ActiveRecovery: &handoff.Recovery{Role: "iragent", Step: "reviewing", Diagnostic: "/tmp/prior.log", PriorError: "capacity unavailable", Changes: "external evidence: review-03.md (new)", ArchivedEvidence: "/tmp/review-03-partial.md"}}
 	var out bytes.Buffer

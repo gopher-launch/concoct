@@ -318,6 +318,19 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 		terminalPrintf(w, now, "Pending step: %s\n", strings.ReplaceAll(step, "_", "-"))
 		terminalPrintln(w, now, "Proposed recovery: inspect preserved source and evidence, then continue the failed role in its saved session or a contextual replacement.")
 	}
+	if s.EvidenceRepair != nil {
+		terminalPrintln(w, now, "Task checkpoint repair destination:", s.EvidenceRepair.Destination)
+		switch s.Phase {
+		case "blocked":
+			terminalPrintln(w, now, "Repair status: task-checkpoint repair is blocked pending the displayed answer.")
+		case "limit_exhausted":
+			terminalPrintln(w, now, "Repair status: task-checkpoint repair is waiting for an authorized execution-limit increase.")
+		case "invalid_result", "execution_failed", "execution_uncertain", "source_changed":
+			terminalPrintln(w, now, "Repair status: task-checkpoint repair is stopped and requires explicit recovery after inspection.")
+		default:
+			terminalPrintln(w, now, "Repair status: task-checkpoint repair is pending or running; source and candidate must remain unchanged.")
+		}
+	}
 	if s.Phase == "recovering" && s.ActiveRecovery != nil {
 		terminalPrintf(w, now, "Failed role: %s\n", s.ActiveRecovery.Role)
 		terminalPrintf(w, now, "Pending step: %s\n", strings.ReplaceAll(s.ActiveRecovery.Step, "_", "-"))
@@ -325,10 +338,6 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 			terminalPrintln(w, now, "Prior provider diagnostics:", s.ActiveRecovery.Diagnostic)
 		}
 		terminalPrintln(w, now, "Proposed recovery: resume the saved session when available, otherwise dispatch a contextual replacement session.")
-	}
-	if s.Phase == "repairing_evidence" && s.EvidenceRepair != nil {
-		terminalPrintln(w, now, "Task checkpoint repair destination:", s.EvidenceRepair.Destination)
-		terminalPrintln(w, now, "Repair status: evidence repair is pending or running; source and candidate must remain unchanged.")
 	}
 	terminalPrintf(w, now, "Invocations: %d/%d\n", s.Attempts, s.MaxAttempts)
 	if s.MaxAssessments > 0 {
@@ -360,20 +369,20 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 			terminalPrintln(w, now, "The supplied values are new total ceilings; completed work and consumed counts are retained.")
 		}
 	}
-	if s.Phase == "execution_failed" || s.Phase == "execution_uncertain" || s.Phase == "recovering" {
+	if s.EvidenceRepair == nil && (s.Phase == "execution_failed" || s.Phase == "execution_uncertain" || s.Phase == "recovering") {
 		args := continuationArgs(command, s)
 		args = append(args, "--recover")
 		terminalPrintln(w, now, "To explicitly recover the stopped turn after inspecting its diagnostics and preserved work:", shellCommand(command.executable, args...))
 		terminalPrintln(w, now, "Recovery is refused when a complete recorded process identity is live or cannot be inspected, when the pending step is ambiguous, or when review/integration source bindings are unsafe. Missing or incomplete legacy process identities are treated as missing diagnostics and do not by themselves prevent explicit recovery.")
 	}
-	if s.Phase == "invalid_result" && s.RejectedEvidencePath != "" {
+	if s.EvidenceRepair == nil && s.Phase == "invalid_result" && s.RejectedEvidencePath != "" {
 		terminalPrintf(w, now, "Submitted evidence: %s\n", s.RejectedEvidence)
 		terminalPrintf(w, now, "Required exact evidence path: %s\n", s.RejectedEvidencePath)
 		args := continuationArgs(command, s)
 		args = append(args, "--recover")
 		terminalPrintln(w, now, "To continue this evidence-only rejection after verifying the saved result, candidate and selected file:", shellCommand(command.executable, args...))
 	}
-	if (s.Phase == "invalid_result" || s.Phase == "execution_failed") && s.EvidenceRepair != nil {
+	if (s.Phase == "invalid_result" || s.Phase == "execution_failed" || s.Phase == "execution_uncertain" || s.Phase == "recovering") && s.EvidenceRepair != nil {
 		args := continuationArgs(command, s)
 		args = append(args, "--recover")
 		terminalPrintf(w, now, "Missing task checkpoint: %s\n", s.EvidenceRepair.Destination)
