@@ -32,6 +32,7 @@ type fakeRunner struct {
 	skipCorrectionEvidence     bool
 	skipReviewEvidence         bool
 	repairTaskEvidence         bool
+	mutateRepair               bool
 	reportEvidence             bool
 	evidenceOverride           string
 	reviewEvidenceOverride     string
@@ -66,6 +67,11 @@ func (f *fakeRunner) RunRoleTurn(ctx context.Context, id, prompt string, s codex
 	}
 	if strings.Contains(prompt, "missing external task checkpoint") {
 		candidate := gitTest(f.repo, "rev-parse", "HEAD")
+		if f.mutateRepair {
+			if err := os.WriteFile(filepath.Join(f.repo, "repair-mutation.txt"), []byte("unexpected source mutation\n"), 0600); err != nil {
+				return codexapp.TurnOutcome{}, err
+			}
+		}
 		if f.repairTaskEvidence {
 			state, err := read(f.evidenceDir)
 			if err != nil {
@@ -210,6 +216,25 @@ func TestLegacyEvidenceRepairRejectsUnsafeAndAmbiguousRecords(t *testing.T) {
 				t.Fatalf("legacy repair was not rejected before dispatch: %v", err)
 			}
 		})
+	}
+}
+
+func TestTaskEvidenceRepairStopsOnSourceMutation(t *testing.T) {
+	repo, root := testRepo(t), t.TempDir()
+	dir, err := storage(repo, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeRunner{
+		repo: repo, evidenceDir: dir, models: model(), skipTaskEvidence: true, mutateRepair: true,
+		output: []string{result("ready_for_review", "Ready", "APP-002", "CANDIDATE")},
+	}
+	s, err := Run(context.Background(), Options{Repository: repo, Root: root}, func(context.Context, string, io.Writer) (Runner, error) { return fake, nil })
+	if err == nil || s.Phase != "source_changed" || s.EvidenceRepair == nil || fake.turns != 2 {
+		t.Fatalf("repair mutation was not stopped: %+v %v turns=%d", s, err, fake.turns)
+	}
+	if s.Candidate == "" || s.Assessments != 0 || s.Evidence != "" {
+		t.Fatalf("repair mutation advanced workflow: %+v", s)
 	}
 }
 

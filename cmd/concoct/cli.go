@@ -325,7 +325,9 @@ func displayWithContextAt(w io.Writer, s handoff.State, jsonMode bool, command c
 			terminalPrintln(w, now, "Repair status: task-checkpoint repair is blocked pending the displayed answer.")
 		case "limit_exhausted":
 			terminalPrintln(w, now, "Repair status: task-checkpoint repair is waiting for an authorized execution-limit increase.")
-		case "invalid_result", "execution_failed", "execution_uncertain", "source_changed":
+		case "source_changed":
+			terminalPrintln(w, now, "Repair status: task-checkpoint repair stopped after candidate source/ref mutation; inspect and resolve the checkout manually. Concoct will not reset or retry it.")
+		case "invalid_result", "execution_failed", "execution_uncertain":
 			terminalPrintln(w, now, "Repair status: task-checkpoint repair is stopped and requires explicit recovery after inspection.")
 		default:
 			terminalPrintln(w, now, "Repair status: task-checkpoint repair is pending or running; source and candidate must remain unchanged.")

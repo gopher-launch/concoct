@@ -164,6 +164,7 @@ func TestEvidenceRepairPresentationCoversStoppedSubstates(t *testing.T) {
 		{"blocked", []string{"Task checkpoint repair destination: /tmp/external/task.md", "Repair status: task-checkpoint repair is blocked", "--answer TEXT"}, "--recover"},
 		{"limit_exhausted", []string{"Task checkpoint repair destination: /tmp/external/task.md", "Repair status: task-checkpoint repair is waiting", "--approve-invocation-limit-increase 4"}, "--recover"},
 		{"invalid_result", []string{"Task checkpoint repair destination: /tmp/external/task.md", "Repair status: task-checkpoint repair is stopped", "--recover"}, "--answer TEXT"},
+		{"source_changed", []string{"Task checkpoint repair destination: /tmp/external/task.md", "source/ref mutation", "resolve the checkout manually"}, "--recover"},
 	} {
 		t.Run(tc.phase, func(t *testing.T) {
 			state := handoff.State{Phase: tc.phase, Repository: "/tmp/repo", Roadmap: "/tmp/repo/roadmap.md", TaskID: "APP-002", Attempts: 3, MaxAttempts: 3, MaxAssessments: 3, EvidenceRepair: &handoff.EvidenceRepair{Destination: "/tmp/external/task.md"}}
