@@ -207,7 +207,7 @@ func TestPendingRecoveryStepInfersInitialEngineeringBeforeTaskSelection(t *testi
 	}
 }
 
-func TestRecoveredSelectionAssociationRebindsRecoveryDiagnostics(t *testing.T) {
+func TestRecoveredSelectionAssociationPreservesRecoveryDiagnostics(t *testing.T) {
 	repo, root := testRepo(t), t.TempDir()
 	failing := &fakeRunner{repo: repo, models: model(), immediate: errors.New("provider unavailable")}
 	failed, err := Run(context.Background(), Options{Repository: repo, Root: root, MaxAttempts: 2}, func(context.Context, string, io.Writer) (Runner, error) { return failing, nil })
@@ -227,17 +227,17 @@ func TestRecoveredSelectionAssociationRebindsRecoveryDiagnostics(t *testing.T) {
 	paths := []string{recovered.Diagnostics, recovered.LastResult.Evidence, recovered.Recoveries[0].Diagnostic}
 	for _, path := range paths {
 		if !strings.HasPrefix(path, recovered.RunDirectory+string(filepath.Separator)) {
-			t.Fatalf("recovered artifact path was not rebound beneath run: %s", path)
+			t.Fatalf("recovered artifact path left canonical run: %s", path)
 		}
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("recovered artifact path does not resolve: %s: %v", path, err)
 		}
 	}
-	if recovered.Recoveries[0].Diagnostic == oldDiagnostic || recovered.RunDirectory == oldRun {
-		t.Fatalf("selection association retained old recovery locations: %+v", recovered.Recoveries[0])
+	if recovered.Recoveries[0].Diagnostic != oldDiagnostic || recovered.RunDirectory != oldRun {
+		t.Fatalf("selection association changed canonical recovery locations: %+v", recovered.Recoveries[0])
 	}
-	if _, err := os.Stat(oldRun); !os.IsNotExist(err) {
-		t.Fatalf("old selection run still exists: %v", err)
+	if _, err := os.Stat(oldRun); err != nil {
+		t.Fatalf("canonical selection run disappeared: %v", err)
 	}
 }
 

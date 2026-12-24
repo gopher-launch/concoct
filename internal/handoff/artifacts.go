@@ -300,61 +300,35 @@ func associateRun(s *State, taskID string) error {
 	if err != nil {
 		return err
 	}
-	runDir := filepath.Join(taskDir, "runs", "run--"+s.RunID)
-	if err := os.MkdirAll(filepath.Dir(runDir), 0700); err != nil {
+	// The selection directory is the canonical run directory. It is allocated
+	// before the task is known and must remain stable because prompts and agent
+	// prose can contain its exact evidence path. Keep a task-scoped browsing
+	// reference without moving or rebasing any artifacts.
+	runReference := filepath.Join(taskDir, "runs", "run--"+s.RunID)
+	if err := os.MkdirAll(filepath.Dir(runReference), 0700); err != nil {
 		return err
 	}
-	if err := os.Rename(s.RunDirectory, runDir); err != nil {
+	if existing, err := os.Readlink(runReference); err == nil {
+		if existing != s.RunDirectory {
+			return fmt.Errorf("task run reference points to %q, want %q", existing, s.RunDirectory)
+		}
+	} else if errors.Is(err, os.ErrInvalid) || errors.Is(err, os.ErrNotExist) {
+		if err := os.Symlink(s.RunDirectory, runReference); err != nil {
+			return err
+		}
+	} else {
 		return err
 	}
-	old := s.RunDirectory
-	s.TaskArtifactID, s.TaskDirectory, s.RunDirectory = task.ID, taskDir, runDir
-	rebaseStateArtifactPaths(s, old, runDir)
+	s.TaskArtifactID, s.TaskDirectory = task.ID, taskDir
 	var meta runMetadata
-	if err := readJSON(filepath.Join(runDir, "run.json"), &meta); err != nil {
+	if err := readJSON(filepath.Join(s.RunDirectory, "run.json"), &meta); err != nil {
 		return err
 	}
 	meta.TaskID = taskID
-	if err := writeMetadata(filepath.Join(runDir, "run.json"), meta); err != nil {
+	if err := writeMetadata(filepath.Join(s.RunDirectory, "run.json"), meta); err != nil {
 		return err
 	}
 	return nil
-}
-
-func rebaseStateArtifactPaths(s *State, old, replacement string) {
-	s.InvocationDirectory = rebaseArtifactPath(s.InvocationDirectory, old, replacement)
-	s.Evidence = rebaseArtifactPath(s.Evidence, old, replacement)
-	s.ReviewEvidence = rebaseArtifactPath(s.ReviewEvidence, old, replacement)
-	s.Diagnostics = rebaseArtifactPath(s.Diagnostics, old, replacement)
-	s.CompletionRecord = rebaseArtifactPath(s.CompletionRecord, old, replacement)
-	if s.LastResult != nil {
-		s.LastResult.Evidence = rebaseArtifactPath(s.LastResult.Evidence, old, replacement)
-	}
-	for i := range s.Recoveries {
-		rebaseRecoveryArtifactPaths(&s.Recoveries[i], old, replacement)
-	}
-	if s.ActiveRecovery != nil {
-		rebaseRecoveryArtifactPaths(s.ActiveRecovery, old, replacement)
-	}
-}
-
-func rebaseRecoveryArtifactPaths(recovery *Recovery, old, replacement string) {
-	recovery.Diagnostic = rebaseArtifactPath(recovery.Diagnostic, old, replacement)
-	recovery.ArchivedEvidence = rebaseArtifactPath(recovery.ArchivedEvidence, old, replacement)
-	for i := range recovery.AdditionalArchives {
-		recovery.AdditionalArchives[i] = rebaseArtifactPath(recovery.AdditionalArchives[i], old, replacement)
-	}
-}
-
-func rebaseArtifactPath(path, old, replacement string) string {
-	if path == old {
-		return replacement
-	}
-	prefix := old + string(filepath.Separator)
-	if old != "" && strings.HasPrefix(path, prefix) {
-		return replacement + strings.TrimPrefix(path, old)
-	}
-	return path
 }
 
 func allocateInvocation(runDir string) (string, error) {

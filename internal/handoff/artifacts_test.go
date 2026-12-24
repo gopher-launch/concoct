@@ -185,8 +185,13 @@ func TestSelectionArtifactsAssociateWithTaskAndNoWorkStaysTaskless(t *testing.T)
 			t.Fatalf("persisted artifact path was not associated with selected run: %s", path)
 		}
 	}
-	if _, err := os.Stat(oldSelection); !os.IsNotExist(err) {
-		t.Fatalf("selection container remained after association: %v", err)
+	if _, err := os.Stat(oldSelection); err != nil {
+		t.Fatalf("canonical selection run was moved: %v", err)
+	}
+	reference := filepath.Join(selected.TaskDirectory, "runs", "run--"+selected.RunID)
+	target, err := os.Readlink(reference)
+	if err != nil || target != selected.RunDirectory {
+		t.Fatalf("task run reference does not preserve canonical location: %q %v", target, err)
 	}
 
 	noWork, err := allocateRun(project, projectDir, "/repo", "/repo/roadmap.md")

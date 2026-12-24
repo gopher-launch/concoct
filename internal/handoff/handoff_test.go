@@ -641,7 +641,7 @@ func TestInvocationLimitStopsBeforeReview(t *testing.T) {
 	}
 }
 
-func TestSelectionAssociationRebindsExplicitResultEvidence(t *testing.T) {
+func TestSelectionAssociationPreservesExplicitResultEvidence(t *testing.T) {
 	repo := testRepo(t)
 	root := t.TempDir()
 	dir, err := storage(repo, root)
@@ -659,8 +659,8 @@ func TestSelectionAssociationRebindsExplicitResultEvidence(t *testing.T) {
 	if _, err := os.Stat(s.LastResult.Evidence); err != nil {
 		t.Fatalf("rebound result evidence does not resolve: %v", err)
 	}
-	if strings.Contains(s.LastResult.Evidence, string(filepath.Separator)+"selections"+string(filepath.Separator)) {
-		t.Fatalf("result evidence retained removed selection location: %s", s.LastResult.Evidence)
+	if !strings.Contains(s.LastResult.Evidence, string(filepath.Separator)+"selections"+string(filepath.Separator)) {
+		t.Fatalf("result evidence did not retain canonical selection location: %s", s.LastResult.Evidence)
 	}
 }
 func TestMalformedResultKeepsWork(t *testing.T) {
